@@ -2430,5 +2430,12 @@
   "Mark 32-bit and unsigned programs": "Đánh dấu chương trình 32 bit và chưa ký",
   "Signatures are checked on this PC, without going online.": "Chữ ký được kiểm tra trên PC này, không cần kết nối mạng.",
   "Untrusted signature": "Chữ ký không đáng tin cậy",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Tệp chương trình đã được ký, nhưng PC này không tin cậy bên ký. Chứng chỉ có thể tự tạo, đã bị thu hồi hoặc PC này không biết."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Tệp chương trình đã được ký, nhưng PC này không tin cậy bên ký. Chứng chỉ có thể tự tạo, đã bị thu hồi hoặc PC này không biết.",
+  "notify": "thông báo",
+  "New alert": "Cảnh báo mới",
+  "Add up all matching programs": "Cộng tất cả chương trình phù hợp",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Thông báo không thay đổi gì trong chương trình nên cũng hoạt động ở chế độ “Chỉ giám sát”.",
+  "{0} is running (rule '{1}')": "{0} đang chạy (quy tắc '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} vượt giới hạn của quy tắc '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} tiến trình) vượt giới hạn của quy tắc '{2}': {3}"
 }

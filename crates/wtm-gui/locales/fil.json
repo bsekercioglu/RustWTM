@@ -2430,5 +2430,12 @@
   "Mark 32-bit and unsigned programs": "Markahan ang mga 32-bit at walang lagdang program",
   "Signatures are checked on this PC, without going online.": "Sinusuri ang mga lagda sa PC na ito, nang hindi nag-o-online.",
   "Untrusted signature": "Hindi pinagkakatiwalaang lagda",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "May lagda ang file ng program, pero hindi pinagkakatiwalaan ng PC na ito ang lumagda. Maaaring sariling gawa, binawi, o hindi kilala ng PC na ito ang certificate."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "May lagda ang file ng program, pero hindi pinagkakatiwalaan ng PC na ito ang lumagda. Maaaring sariling gawa, binawi, o hindi kilala ng PC na ito ang certificate.",
+  "notify": "abisuhan",
+  "New alert": "Bagong alerto",
+  "Add up all matching programs": "Pagsamahin ang lahat ng tumutugmang program",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Walang binabago sa program ang pag-abiso, kaya gumagana rin ito sa “Pagsubaybay lang”.",
+  "{0} is running (rule '{1}')": "Tumatakbo ang {0} (rule '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "Lampas ang {0} sa limitasyon ng rule '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "Lampas ang {0} ({1} proseso) sa limitasyon ng rule '{2}': {3}"
 }

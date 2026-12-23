@@ -2430,5 +2430,12 @@
   "Mark 32-bit and unsigned programs": "32-બિટ અને સહી વિનાના પ્રોગ્રામ ચિહ્નિત કરો",
   "Signatures are checked on this PC, without going online.": "સહીઓ આ PC પર, ઑનલાઇન ગયા વિના તપાસાય છે.",
   "Untrusted signature": "અવિશ્વસનીય સહી",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "પ્રોગ્રામ ફાઇલ પર સહી છે, પરંતુ આ PC સહી કરનાર પર વિશ્વાસ કરતું નથી. પ્રમાણપત્ર જાતે બનાવેલું, પાછું ખેંચાયેલું અથવા આ PC માટે અજાણ્યું હોઈ શકે છે."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "પ્રોગ્રામ ફાઇલ પર સહી છે, પરંતુ આ PC સહી કરનાર પર વિશ્વાસ કરતું નથી. પ્રમાણપત્ર જાતે બનાવેલું, પાછું ખેંચાયેલું અથવા આ PC માટે અજાણ્યું હોઈ શકે છે.",
+  "notify": "જાણ કરો",
+  "New alert": "નવી ચેતવણી",
+  "Add up all matching programs": "મેળ ખાતા બધા પ્રોગ્રામનો સરવાળો કરો",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "જાણ કરવાથી પ્રોગ્રામમાં કંઈ બદલાતું નથી, તેથી તે “ફક્ત મોનિટરિંગ”માં પણ કામ કરે છે.",
+  "{0} is running (rule '{1}')": "{0} ચાલી રહ્યું છે (નિયમ '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} નિયમ '{1}'ની મર્યાદાથી ઉપર છે: {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} પ્રોસેસ) નિયમ '{2}'ની મર્યાદાથી ઉપર છે: {3}"
 }

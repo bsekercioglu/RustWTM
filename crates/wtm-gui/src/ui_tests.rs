@@ -435,6 +435,10 @@ pub fn data() -> Data {
         mem_avg: 100 << 20,
         mem_peak: 120 << 20,
         processes: 1,
+        disk: wtm_policy::DiskBytes {
+            read: 30 << 20,
+            write: 10 << 20,
+        },
         ..MinuteRow::default()
     };
     let mut d = Data {
@@ -578,6 +582,10 @@ pub fn data() -> Data {
                 net: wtm_policy::NetBytes {
                     rx: 3 << 30,
                     tx: 1 << 30,
+                },
+                disk: wtm_policy::DiskBytes {
+                    read: 5 << 30,
+                    write: 2 << 30,
                 },
                 ..AppStats::default()
             }],
@@ -1961,7 +1969,7 @@ fn app_history_view_switches_window_sort_and_selection() {
     h.state_mut().0.series.as_mut().expect("fixture").1 = 168;
     // Every column header sorts; the second click reverses.
     for header in [
-        "App", "Seen", "p95 CPU", "Peak CPU", "Avg GPU", "CPU time", "Network", "Avg mem",
+        "App", "Seen", "p95 CPU", "Peak CPU", "Avg GPU", "CPU time", "Network", "Disk", "Avg mem",
         "Peak mem", "Growth/h", "Finding", "Finding", "Avg CPU",
     ] {
         // Headers come after the findings list, which may repeat a word.
@@ -1971,6 +1979,8 @@ fn app_history_view_switches_window_sort_and_selection() {
     assert!(h.query_by_label("Avg CPU ↓").is_some());
     // Network received and sent in the window, as Task Manager's column.
     assert!(h.query_by_label("4.0 GiB").is_some());
+    // Read and written in the window.
+    assert!(h.query_by_label("7.0 GiB").is_some());
     h.get_by_label("alpha.exe").click();
     h.run_steps(3);
     assert_eq!(h.state().1.selected.as_deref(), Some("alpha.exe"));

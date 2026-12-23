@@ -28,6 +28,20 @@ impl NetBytes {
     }
 }
 
+/// Bytes an application read and wrote, as Windows counts them per process:
+/// files, but also network and device I/O. Not physical disk throughput.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiskBytes {
+    pub read: u64,
+    pub write: u64,
+}
+
+impl DiskBytes {
+    pub fn total(self) -> u64 {
+        self.read.saturating_add(self.write)
+    }
+}
+
 /// One minute of aggregated usage for one application (all its processes).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct MinuteRow {
@@ -53,6 +67,9 @@ pub struct MinuteRow {
     /// network is not measured.
     #[serde(default)]
     pub net: NetBytes,
+    /// Bytes read and written during the minute.
+    #[serde(default)]
+    pub disk: DiskBytes,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -98,6 +115,9 @@ pub struct AppStats {
     /// history Network column.
     #[serde(default)]
     pub net: NetBytes,
+    /// Bytes read and written in the window.
+    #[serde(default)]
+    pub disk: DiskBytes,
 }
 
 /// Least-squares slope of `ys` against `xs`, and its fit (R², 0..=1).
@@ -171,6 +191,10 @@ pub fn summarize(app: &str, rows: &[MinuteRow], logical_cpus: u32) -> Option<App
         net: rows.iter().fold(NetBytes::default(), |a, r| NetBytes {
             rx: a.rx.saturating_add(r.net.rx),
             tx: a.tx.saturating_add(r.net.tx),
+        }),
+        disk: rows.iter().fold(DiskBytes::default(), |a, r| DiskBytes {
+            read: a.read.saturating_add(r.disk.read),
+            write: a.write.saturating_add(r.disk.write),
         }),
     })
 }
@@ -545,6 +569,7 @@ mod tests {
             handles_avg: 100,
             threads_avg: 10,
             net: Default::default(),
+            disk: Default::default(),
         }
     }
 
@@ -604,6 +629,17 @@ mod tests {
         assert!(summarize("x", &[], 8).is_none());
     }
 
+    #[test]
+    fn disk_bytes_add_up_without_overflowing() {
+        let minute = |m, read, write| MinuteRow {
+            disk: DiskBytes { read, write },
+            ..row(m, 1.0, 100)
+        };
+        let s = summarize("a.exe", &[minute(0, 5, 1), minute(1, 7, u64::MAX)], 8).unwrap();
+        assert_eq!((s.disk.read, s.disk.write), (12, u64::MAX));
+        assert_eq!(s.disk.total(), u64::MAX);
+    }
+
     fn stats(app: &str, minutes: u32, cpu: f32, growth_mib: f64, last_mib: u64) -> AppStats {
         AppStats {
             app: app.into(),
@@ -626,6 +662,7 @@ mod tests {
             thread_growth_per_hour: 0.0,
             thread_growth_fit: 0.0,
             net: Default::default(),
+            disk: Default::default(),
         }
     }
 

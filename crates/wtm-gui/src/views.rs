@@ -990,6 +990,9 @@ pub fn app_history(ui: &mut Ui, data: &Data, view: &mut HistoryView) -> bool {
         .map(|f| (f.app.to_lowercase(), finding_label(f.kind).to_owned()))
         .collect();
     let mut rows: Vec<_> = stats.iter().collect();
+    // The sort is saved by column number: Disk came later, and a number of
+    // its own keeps the saved ones meaning the same column.
+    const DISK: usize = 12;
     let mut sort = Sort::load(ui, "history", Sort::new(2, true));
     let finding = |s: &wtm_policy::AppStats| {
         flagged
@@ -1006,6 +1009,7 @@ pub fn app_history(ui: &mut Ui, data: &Data, view: &mut HistoryView) -> bool {
         5 => num(a.gpu_avg.into(), b.gpu_avg.into()),
         6 => num(a.cpu_core_seconds, b.cpu_core_seconds),
         7 => a.net.total().cmp(&b.net.total()),
+        DISK => a.disk.total().cmp(&b.disk.total()),
         8 => a.mem_avg.cmp(&b.mem_avg),
         9 => a.mem_peak.cmp(&b.mem_peak),
         10 => num(a.mem_growth_per_hour, b.mem_growth_per_hour),
@@ -1022,8 +1026,8 @@ pub fn app_history(ui: &mut Ui, data: &Data, view: &mut HistoryView) -> bool {
     let selected = view.selected.clone();
     // Every numeric header fits at first.
     let widths: Vec<f32> = [
-        "Seen", "Avg CPU", "p95 CPU", "Peak CPU", "Avg GPU", "CPU time", "Network", "Avg mem",
-        "Peak mem", "Growth/h",
+        "Seen", "Avg CPU", "p95 CPU", "Peak CPU", "Avg GPU", "CPU time", "Network", "Disk",
+        "Avg mem", "Peak mem", "Growth/h",
     ]
     .iter()
     .map(|label| crate::sort::width(ui, label, 80.0))
@@ -1052,7 +1056,7 @@ pub fn app_history(ui: &mut Ui, data: &Data, view: &mut HistoryView) -> bool {
                 table
                     .column(Column::remainder().at_least(180.0))
                     .header(row_height, |mut h| {
-                        for (col, label) in [
+                        for (label, col) in [
                             crate::i18n::tr("App"),
                             crate::i18n::tr("Seen"),
                             crate::i18n::tr("Avg CPU"),
@@ -1061,13 +1065,14 @@ pub fn app_history(ui: &mut Ui, data: &Data, view: &mut HistoryView) -> bool {
                             crate::i18n::tr("Avg GPU"),
                             crate::i18n::tr("CPU time"),
                             crate::i18n::tr("Network"),
+                            crate::i18n::tr("Disk"),
                             crate::i18n::tr("Avg mem"),
                             crate::i18n::tr("Peak mem"),
                             crate::i18n::tr("Growth/h"),
                             crate::i18n::tr("Finding"),
                         ]
                         .into_iter()
-                        .enumerate()
+                        .zip([0, 1, 2, 3, 4, 5, 6, 7, DISK, 8, 9, 10, 11])
                         {
                             let numeric = !matches!(col, 0 | 11);
                             h.col(|ui| {
@@ -1132,6 +1137,23 @@ pub fn app_history(ui: &mut Ui, data: &Data, view: &mut HistoryView) -> bool {
                                                 format_bytes(s.net.tx as f64)
                                             ),
                                         );
+                                    });
+                                })
+                            });
+                            row.col(|ui| {
+                                crate::theme::table_cell(ui, |ui| {
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.label(format_bytes(s.disk.total() as f64))
+                                            .on_hover_text(format!(
+                                                "{}: {}\n{}: {}\n{}",
+                                                crate::i18n::tr("Read"),
+                                                format_bytes(s.disk.read as f64),
+                                                crate::i18n::tr("Write"),
+                                                format_bytes(s.disk.write as f64),
+                                                crate::i18n::tr(
+                                                    "Includes file, network and device I/O of each process.",
+                                                )
+                                            ));
                                     });
                                 })
                             });
@@ -1286,7 +1308,9 @@ fn series_charts(ui: &mut Ui, app: &str, rows: &[wtm_policy::MinuteRow], height:
         )
     });
     let grid = ui.visuals().weak_text_color().gamma_multiply(0.20);
-    ui.columns(2, |cols| {
+    // Minutes recorded before disk was measured hold zeros.
+    let has_disk = rows.iter().any(|r| r.disk.total() > 0);
+    ui.columns(if has_disk { 3 } else { 2 }, |cols| {
         Plot::new("hist_cpu")
             .height(height)
             .show_background(false)
@@ -1312,6 +1336,37 @@ fn series_charts(ui: &mut Ui, app: &str, rows: &[wtm_policy::MinuteRow], height:
             .show(&mut cols[1], |p| {
                 p.line(Line::new(crate::i18n::tr("Memory"), mem))
             });
+        if has_disk {
+            // MiB moved in each minute.
+            let line = |bytes: fn(&wtm_policy::MinuteRow) -> u64| -> PlotPoints {
+                rows.iter()
+                    .map(|r| [hours_ago(r.minute), mib(bytes(r) as f64)])
+                    .collect()
+            };
+            let (read, write) = (line(|r| r.disk.read), line(|r| r.disk.write));
+            Plot::new("hist_disk")
+                .height(height)
+                .show_background(false)
+                .grid_color(grid)
+                .include_y(0.0)
+                .y_axis_label(format!(
+                    "{} ({})",
+                    crate::i18n::tr("Disk"),
+                    crate::i18n::tr("MiB")
+                ))
+                .allow_drag(false)
+                .allow_scroll(false)
+                .show(&mut cols[2], |p| {
+                    p.line(
+                        Line::new(crate::i18n::tr("Disk read"), read)
+                            .color(crate::theme::disk_read()),
+                    );
+                    p.line(
+                        Line::new(crate::i18n::tr("Disk write"), write)
+                            .color(crate::theme::disk_write()),
+                    );
+                });
+        }
     });
 }
 

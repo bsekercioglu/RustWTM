@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Disk use in App history**: each program's bytes read and written are
+  recorded every minute, shown as a sortable column and as a graph of the
+  selected program, and listed by `wtm history` and the AI assistant's
+  history tool. As in the process list, the numbers are what Windows counts
+  per process, so they include network and device I/O. Minutes recorded by
+  earlier versions show none.
+
+### Changed
+
+- IPC protocol 21: a 0.43 window and a 0.44 service refuse each other until
+  both are updated (the MSI updates both).
+
 ## [0.43.0] - 2026-12-23
 
 [Release scope and validation](docs/0.43.0-review.md)

@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Export the usage history**: `wtm history --json` and `wtm history --csv`
+  print the summary of every app the service recorded in the period, and
+  `--app chrome.exe` prints that app's recorded minutes instead. `-o FILE`
+  writes a UTF-8 file. Memory and network are in bytes, times in UTC.
 - **Alerts of your own**: a rule can now just tell you, such as "Chrome uses
   more than 8 GB for 10 minutes", without limiting or ending anything. *New
   alert* in the rule editor starts one, and it can add up all processes of an

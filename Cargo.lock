@@ -5493,9 +5493,11 @@ name = "wtm-cli"
 version = "0.43.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
  "crossterm",
  "ctrlc",
+ "serde",
  "serde_json",
  "winresource",
  "wtm-ai",

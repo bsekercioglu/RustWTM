@@ -19,9 +19,11 @@ wtm-core.workspace = true
 wtm-ipc.workspace = true
 wtm-policy.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 clap.workspace = true
 crossterm.workspace = true
 ctrlc.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

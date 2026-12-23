@@ -95,6 +95,7 @@ administrator choose RustWTM as the Windows Task Manager entry point.
 wtm list --sort mem -n 20
 wtm ports --known
 wtm sensors --json
+wtm history --csv -o history.csv
 wtm config show
 ```
 

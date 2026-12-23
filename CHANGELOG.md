@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Crashes and hangs**: programs that crashed or stopped responding in the
+  last 7 days, as Windows recorded them, are listed in Events (source
+  "Windows") and marked on the Performance charts and on Recorded incidents,
+  where choosing one shows what the PC was doing at that moment. Includes
+  those from while RustWTM was closed.
+
 ## [0.43.0] - 2026-12-23
 
 [Release scope and validation](docs/0.43.0-review.md)

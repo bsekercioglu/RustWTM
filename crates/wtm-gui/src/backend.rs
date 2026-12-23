@@ -459,6 +459,8 @@ pub struct Data {
     pub container_alerts: crate::container_alerts::Watch,
     /// Each container's last 24 hours, kept by the Docker reader.
     pub container_history: crate::container_history::History,
+    /// Crashes and hangs Windows recorded in the last week.
+    pub crashes: crate::crashes::Crashes,
     /// The service's kill list, from the last configuration loaded.
     pub kill_list: Vec<wtm_policy::KillEntry>,
     /// When many copies of one program count as a swarm (the service's
@@ -803,6 +805,7 @@ impl Backend {
             ctx.clone(),
             container_toast(notifications.clone(), notify),
         );
+        crate::crashes::follow(Arc::downgrade(&data), ctx.clone());
         let mut worker = Worker {
             local_hardware: None,
             startup_impact_at: None,

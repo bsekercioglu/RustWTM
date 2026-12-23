@@ -565,7 +565,7 @@ impl State {
         self.markers.clear();
         if let Some(window) = self.bounds() {
             // Every source, newest first: the service's log, this window's
-            // actions and its container alerts.
+            // actions, its container alerts and Windows crash records.
             let all = crate::event_rows::rows(data);
             let events: Vec<_> = all
                 .iter()
@@ -588,7 +588,13 @@ impl State {
                     crate::i18n::format("Recent events in view ({0})", &[events.len().to_string()]),
                     |ui| {
                         for e in events {
-                            let message = e.text();
+                            let mut message = e.text();
+                            // The list has no column for the program.
+                            if let (crate::event_rows::Source::Windows, Some(name)) =
+                                (e.source, e.name)
+                            {
+                                message = format!("{name}: {message}").into();
+                            }
                             if ui
                                 .add(
                                     egui::Button::new(format!(

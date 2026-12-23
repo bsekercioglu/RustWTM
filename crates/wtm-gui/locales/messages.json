@@ -7835,6 +7835,48 @@
     "fr": "L’échantillonnage des processus a été limité.",
     "es": "El muestreo de procesos se limitó."
   },
+  "Read from the Windows Application log: programs that crashed or stopped responding in the last 7 days, also while RustWTM was closed.": {
+    "tr": "Windows Uygulama günlüğünden okunur: RustWTM kapalıyken olanlar dahil, son 7 günde çöken veya yanıt vermeyen programlar.",
+    "de": "Aus dem Windows-Anwendungsprotokoll gelesen: Programme, die in den letzten 7 Tagen abgestürzt sind oder nicht mehr reagiert haben, auch während RustWTM geschlossen war.",
+    "fr": "Lu dans le journal Application de Windows : programmes qui ont planté ou cessé de répondre au cours des 7 derniers jours, y compris lorsque RustWTM était fermé.",
+    "es": "Leído del registro Aplicación de Windows: programas que se bloquearon o dejaron de responder en los últimos 7 días, también mientras RustWTM estaba cerrado."
+  },
+  "Crashed in {0} (exception {1})": {
+    "tr": "{0} içinde çöktü (özel durum {1})",
+    "de": "Abgestürzt in {0} (Ausnahme {1})",
+    "fr": "A planté dans {0} (exception {1})",
+    "es": "Falló en {0} (excepción {1})"
+  },
+  "Crashed": {
+    "tr": "Çöktü",
+    "de": "Abgestürzt",
+    "fr": "A planté",
+    "es": "Falló"
+  },
+  "Stopped responding and was closed": {
+    "tr": "Yanıt vermedi ve kapatıldı",
+    "de": "Reagierte nicht mehr und wurde geschlossen",
+    "fr": "Ne répondait plus et a été fermé",
+    "es": "Dejó de responder y se cerró"
+  },
+  "Crashes and hangs in this range ({0})": {
+    "tr": "Bu aralıktaki çökmeler ve donmalar ({0})",
+    "de": "Abstürze und Hänger in diesem Zeitraum ({0})",
+    "fr": "Plantages et blocages dans cette période ({0})",
+    "es": "Fallos y bloqueos en este intervalo ({0})"
+  },
+  "Crashes and hangs near this moment": {
+    "tr": "Bu ana yakın çökmeler ve donmalar",
+    "de": "Abstürze und Hänger nahe diesem Zeitpunkt",
+    "fr": "Plantages et blocages proches de ce moment",
+    "es": "Fallos y bloqueos cerca de este momento"
+  },
+  "Windows crash records could not be read: {0}": {
+    "tr": "Windows çökme kayıtları okunamadı: {0}",
+    "de": "Windows-Absturzeinträge konnten nicht gelesen werden: {0}",
+    "fr": "Impossible de lire les plantages enregistrés par Windows : {0}",
+    "es": "No se pudieron leer los registros de fallos de Windows: {0}"
+  },
   "Nearby recorded actions": {
     "tr": "Yakındaki kayıtlı eylemler",
     "de": "Zeitnahe aufgezeichnete Aktionen",

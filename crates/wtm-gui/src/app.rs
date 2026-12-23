@@ -5566,7 +5566,7 @@ fn events(ui: &mut Ui, data: &Data, view: &mut EventsView) -> Vec<Intent> {
     let row_height = ui.spacing().interact_size.y;
     // Every header fits at first; narrow windows scroll sideways.
     let widths: Vec<f32> = [
-        ("Time", 80.0),
+        ("Time", 110.0),
         ("Level", 90.0),
         ("Source", 100.0),
         ("PID", 64.0),
@@ -5576,6 +5576,7 @@ fn events(ui: &mut Ui, data: &Data, view: &mut EventsView) -> Vec<Intent> {
     .map(|(label, width)| crate::sort::width(ui, label, *width))
     .collect();
     let min_width = widths.iter().sum::<f32>() + 200.0;
+    let today = chrono::Local::now().date_naive();
     crate::theme::table_panel(ui, "events", min_width, |ui| {
         if items.is_empty() {
             crate::theme::empty_state(
@@ -5621,9 +5622,14 @@ fn events(ui: &mut Ui, data: &Data, view: &mut EventsView) -> Vec<Intent> {
                         crate::theme::table_cell(ui, |ui| {
                             let time = chrono::DateTime::from_timestamp_millis(e.unix_ms as i64)
                                 .map(|t| {
-                                    t.with_timezone(&chrono::Local)
-                                        .format("%H:%M:%S")
-                                        .to_string()
+                                    let t = t.with_timezone(&chrono::Local);
+                                    // Crash records go back days.
+                                    let format = if t.date_naive() == today {
+                                        "%H:%M:%S"
+                                    } else {
+                                        "%m-%d %H:%M:%S"
+                                    };
+                                    t.format(format).to_string()
                                 })
                                 .unwrap_or_default();
                             ui.label(RichText::new(time).monospace().size(11.5));
@@ -13135,6 +13141,43 @@ o-such-folder",
         h.run_steps(2);
         assert!(h.query_by_label("No events yet.").is_none());
         assert!(h.query_by_label(&text).is_some());
+    }
+
+    #[test]
+    fn windows_crash_records_are_listed_and_marked_on_the_charts() {
+        use crate::crashes::{Crash, Kind};
+        let mut d = timeline_fixture(true);
+        d.crashes.items.push(Crash {
+            unix_ms: 1_700_000_250_000,
+            name: "editor.exe".into(),
+            pid: Some(4242),
+            kind: Kind::Crash {
+                cause: Some(("ntdll.dll".into(), "0xc0000005".into())),
+            },
+        });
+        let text = "Crashed in ntdll.dll (exception 0xc0000005)";
+        assert_eq!(d.crashes.items[0].text(), text);
+        let (mut h, _) = overview_app(d);
+        h.state_mut().state.tab = Tab::Performance;
+        h.run_steps(3);
+        h.get_by_label("Recent events in view (1)").click();
+        h.run_steps(2);
+        h.get_by_label_contains(&format!("Windows · editor.exe: {text}"))
+            .click();
+        h.run_steps(2);
+        assert_eq!(h.state().state.charts.cursor, Some(1_700_000_250_000));
+        h.state_mut().state.tab = Tab::Events;
+        h.run_steps(2);
+        h.get_by_label(text).click();
+        h.run_steps(2);
+        assert!(
+            h.query_by_label_contains("Read from the Windows Application log")
+                .is_some()
+        );
+        assert!(
+            h.query_by_label("The process is no longer running.")
+                .is_some()
+        );
     }
 
     #[test]

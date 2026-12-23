@@ -98,6 +98,15 @@ impl View {
                         ));
                     }
                     let start = frames[0].at;
+                    // Recorded moments are this far apart in a long range.
+                    let expected = u64::from(self.hours) * 3_600_000 / 600;
+                    let end = frames[frames.len() - 1].at.saturating_add(expected);
+                    let crashes: Vec<_> = data
+                        .crashes
+                        .items
+                        .iter()
+                        .filter(|c| (start..=end).contains(&c.unix_ms))
+                        .collect();
                     ui.horizontal_wrapped(|ui| {
                         for (metric, label) in [
                             (0, "CPU"),
@@ -125,7 +134,6 @@ impl View {
                     let percent = metric == 0 || metric == 2;
                     let mut segments = Vec::new();
                     let mut points = Vec::new();
-                    let expected = u64::from(self.hours) * 3_600_000 / 600;
                     let mut last = None;
                     for f in frames {
                         if last.is_some_and(|at: u64| {
@@ -178,6 +186,16 @@ impl View {
                                         .fill(0.0),
                                 );
                             }
+                            for c in &crashes {
+                                plot.vline(
+                                    egui_plot::VLine::new(
+                                        c.name.as_str(),
+                                        c.unix_ms.saturating_sub(start) as f64 / 1000.0,
+                                    )
+                                    .color(crash_color(c).gamma_multiply(0.5))
+                                    .allow_hover(false),
+                                );
+                            }
                             if let Some(f) = frames.get(self.selected) {
                                 plot.vline(
                                     egui_plot::VLine::new(
@@ -193,11 +211,43 @@ impl View {
                         && let Some(point) = plot.inner
                     {
                         let at = start.saturating_add((point.x.max(0.0) * 1000.0) as u64);
-                        self.selected = frames
-                            .iter()
-                            .enumerate()
-                            .min_by_key(|(_, f)| f.at.abs_diff(at))
-                            .map_or(0, |(i, _)| i);
+                        self.selected = nearest(frames, at);
+                    }
+                    if let Some(error) = &data.crashes.error {
+                        crate::theme::colored(
+                            ui,
+                            crate::theme::warn(),
+                            crate::i18n::format(
+                                "Windows crash records could not be read: {0}",
+                                std::slice::from_ref(error),
+                            ),
+                        );
+                    } else {
+                        ui.add_enabled_ui(!crashes.is_empty(), |ui| {
+                            ui.menu_button(
+                                crate::i18n::format(
+                                    "Crashes and hangs in this range ({0})",
+                                    &[crashes.len().to_string()],
+                                ),
+                                |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .max_height(320.0)
+                                        .show(ui, |ui| {
+                                            for c in crashes.iter().rev() {
+                                                let label = crash_line(c);
+                                                if ui
+                                                    .add(egui::Button::new(&label).truncate())
+                                                    .on_hover_text(&label)
+                                                    .clicked()
+                                                {
+                                                    self.selected = nearest(frames, c.unix_ms);
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                },
+                            );
+                        });
                     }
                     ui.add(
                         egui::Slider::new(&mut self.selected, 0..=frames.len().saturating_sub(1))
@@ -285,6 +335,19 @@ impl View {
                                 });
                             }
                             ui.separator();
+                            // As far as the next recorded moment, so a crash
+                            // is only missed where nothing was recorded.
+                            let near = expected.max(30_000);
+                            let mut near = crashes
+                                .iter()
+                                .filter(|c| c.unix_ms.abs_diff(f.at) <= near)
+                                .peekable();
+                            if near.peek().is_some() {
+                                ui.strong(crate::i18n::tr("Crashes and hangs near this moment"));
+                                for c in near.take(32) {
+                                    crate::theme::colored(ui, crash_color(c), crash_line(c));
+                                }
+                            }
                             ui.strong(crate::i18n::tr("Nearby recorded actions"));
                             let nearby: Vec<_> = replay
                                 .actions
@@ -326,6 +389,31 @@ impl View {
         }
         reveal
     }
+}
+
+/// The recorded moment closest to `at`.
+fn nearest(frames: &[wtm_core::incidents::Frame], at: u64) -> usize {
+    frames
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, f)| f.at.abs_diff(at))
+        .map_or(0, |(i, _)| i)
+}
+
+fn crash_color(crash: &crate::crashes::Crash) -> egui::Color32 {
+    match crash.level() {
+        wtm_ipc::EventLevel::Error => crate::theme::bad(),
+        _ => crate::theme::warn(),
+    }
+}
+
+fn crash_line(crash: &crate::crashes::Crash) -> String {
+    format!(
+        "{} · {}: {}",
+        crate::charts::timestamp(crash.unix_ms),
+        crash.name,
+        crash.text()
+    )
 }
 
 /// The local time of day `seconds` after the first moment, `start`.
@@ -496,6 +584,50 @@ mod tests {
         frame(&mut view);
         assert!(view.frames.is_some());
     }
+
+    #[test]
+    fn a_crash_in_the_range_selects_its_moment_and_is_listed_there() {
+        use crate::crashes::{Crash, Kind};
+        use egui_kittest::kittest::Queryable;
+        let mut data = crate::backend::Data::default();
+        let crash = |unix_ms, name: &str| Crash {
+            unix_ms,
+            name: name.into(),
+            pid: None,
+            kind: Kind::Hang,
+        };
+        // Moment 20 of the fixture, and one from before its range.
+        data.crashes.items = vec![
+            crash(1_600_000_000_000, "older.exe"),
+            crash(1_700_000_101_000, "editor.exe"),
+        ];
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([900.0, 900.0])
+            .build_ui_state(
+                |ui, view: &mut View| {
+                    let _ = view.show(ui, &data);
+                },
+                View::fixture(),
+            );
+        h.run();
+        assert!(
+            h.query_by_label("Crashes and hangs near this moment")
+                .is_none()
+        );
+        h.get_by_label("Crashes and hangs in this range (1)")
+            .click();
+        h.run();
+        h.get_by_label_contains("editor.exe").click();
+        h.run();
+        assert_eq!(h.state().selected, 20);
+        assert!(
+            h.query_by_label("Crashes and hangs near this moment")
+                .is_some()
+        );
+        assert!(h.query_by_label_contains("older.exe").is_none());
+    }
+
     #[test]
     fn the_time_axis_shows_the_clock_not_seconds_since_the_start() {
         let start = 1_700_000_000_000;

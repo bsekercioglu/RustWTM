@@ -2424,5 +2424,12 @@
   "Mark 32-bit and unsigned programs": "Tandai program 32-bit dan tanpa tanda tangan",
   "Signatures are checked on this PC, without going online.": "Tanda tangan diperiksa di PC ini, tanpa terhubung ke internet.",
   "Untrusted signature": "Tanda tangan tidak tepercaya",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "File program ditandatangani, tetapi PC ini tidak memercayai penanda tangannya. Sertifikatnya mungkin buatan sendiri, dicabut, atau tidak dikenal PC ini."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "File program ditandatangani, tetapi PC ini tidak memercayai penanda tangannya. Sertifikatnya mungkin buatan sendiri, dicabut, atau tidak dikenal PC ini.",
+  "notify": "beri tahu",
+  "New alert": "Peringatan baru",
+  "Add up all matching programs": "Jumlahkan semua program yang cocok",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Memberi tahu tidak mengubah apa pun pada program, jadi juga berfungsi dalam “Hanya pemantauan”.",
+  "{0} is running (rule '{1}')": "{0} sedang berjalan (aturan '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} melebihi batas aturan '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} proses) melebihi batas aturan '{2}': {3}"
 }

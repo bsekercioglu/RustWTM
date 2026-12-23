@@ -104,6 +104,9 @@ pub enum Action {
     Kill,
     /// One-shot: move the working set to the standby list.
     TrimMemory,
+    /// Only tell the user; the process is left alone. Rules turn it into
+    /// [`Decision::Notify`], and no other policy accepts it.
+    Notify,
 }
 
 impl Action {
@@ -113,6 +116,15 @@ impl Action {
             Action::CpuCapRelative(f) => Action::CpuCap((baseline_cpu * f).clamp(0.01, 100.0)),
             other => other,
         }
+    }
+
+    /// [`validate`](Self::validate) for policies other than rules, which
+    /// have notifications of their own.
+    pub(crate) fn validate_outside_rules(&self) -> Result<(), String> {
+        if *self == Action::Notify {
+            return Err("notify is only supported in rules".into());
+        }
+        self.validate()
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
@@ -142,6 +154,7 @@ impl fmt::Display for Action {
             Action::Suspend => f.write_str("suspend"),
             Action::Kill => f.write_str("kill"),
             Action::TrimMemory => f.write_str("trim memory"),
+            Action::Notify => f.write_str("notify"),
         }
     }
 }
@@ -176,12 +189,25 @@ pub enum Decision {
         target: ProcessRef,
         reason: String,
     },
+    /// Tell the user about a process, or about several measured together.
+    /// Nothing is changed, so dry run does not hold it back.
+    Notify {
+        /// The process, or the largest of several.
+        target: ProcessRef,
+        /// How many processes the message is about.
+        processes: usize,
+        message: String,
+        /// Show it on the desktop; `false` only logs it.
+        desktop: bool,
+    },
 }
 
 impl Decision {
     pub fn target(&self) -> &ProcessRef {
         match self {
-            Decision::Apply { target, .. } | Decision::Restore { target, .. } => target,
+            Decision::Apply { target, .. }
+            | Decision::Restore { target, .. }
+            | Decision::Notify { target, .. } => target,
         }
     }
 }

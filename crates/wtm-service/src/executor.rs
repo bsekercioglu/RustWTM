@@ -46,7 +46,7 @@ impl Effective {
                     e.memory_bytes = Some(e.memory_bytes.map_or(b, |d| d.min(b)));
                 }
                 Action::Suspend => e.suspended = true,
-                Action::Kill | Action::TrimMemory | Action::CpuCapRelative(_) => {}
+                Action::Kill | Action::TrimMemory | Action::Notify | Action::CpuCapRelative(_) => {}
             }
         }
         e
@@ -61,7 +61,7 @@ impl Effective {
             Action::MemoryPriority(_) => self.memory_priority == other.memory_priority,
             Action::CpuCap(_) | Action::MemoryCapMb(_) => self.limits() == other.limits(),
             Action::Suspend => self.suspended == other.suspended,
-            Action::Kill | Action::TrimMemory | Action::CpuCapRelative(_) => true,
+            Action::Kill | Action::TrimMemory | Action::Notify | Action::CpuCapRelative(_) => true,
         }
     }
 
@@ -274,6 +274,22 @@ impl Executor {
                     return Ok(());
                 }
                 self.restore(*source, target, reason)
+            }
+            // Changes nothing, so it is sent in dry run too.
+            Decision::Notify {
+                target,
+                processes,
+                message,
+                desktop,
+            } => {
+                // A message about several names them itself.
+                let target = (*processes == 1).then_some(target);
+                if *desktop {
+                    self.events.alert(target, message.as_str());
+                } else {
+                    self.events.warn(target, message.as_str());
+                }
+                Ok(())
             }
         }
     }
@@ -1327,6 +1343,31 @@ mod process_tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn alerts_are_sent_in_dry_run_and_leave_the_process_alone() {
+        let events = EventLog::default();
+        let mut e = Executor::new(true, events.clone());
+        let target = ProcessRef {
+            pid: 10,
+            name: "chrome.exe".into(),
+            create_time: 1,
+        };
+        for (processes, desktop) in [(1, true), (14, true), (1, false)] {
+            e.execute(&Decision::Notify {
+                target: target.clone(),
+                processes,
+                message: "over".into(),
+                desktop,
+            })
+            .unwrap();
+        }
+        let log = events.after(0);
+        let sent: Vec<_> = log.iter().map(|ev| (ev.pid, ev.notify)).collect();
+        assert_eq!(sent, [(Some(10), true), (None, true), (Some(10), false)]);
+        assert!(log.iter().all(|ev| ev.message == "over"));
+        assert!(e.sources(&target).is_empty(), "not managed");
     }
 
     #[test]

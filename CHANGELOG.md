@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Export the usage history**: `wtm history --json` and `wtm history --csv`
+  print the summary of every app the service recorded in the period, and
+  `--app chrome.exe` prints that app's recorded minutes instead. `-o FILE`
+  writes a UTF-8 file. Memory and network are in bytes, times in UTC.
+
 ## [0.43.0] - 2026-12-23
 
 [Release scope and validation](docs/0.43.0-review.md)

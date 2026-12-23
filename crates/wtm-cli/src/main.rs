@@ -4,6 +4,7 @@ mod actions;
 mod ai;
 mod config;
 mod cores;
+mod export;
 mod kill;
 mod mcp;
 mod parse;
@@ -14,6 +15,7 @@ mod toolkit;
 mod top;
 
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -200,9 +202,23 @@ enum Command {
         /// Analysis window
         #[arg(long, default_value_t = 24)]
         hours: u32,
-        /// Show only the first N apps
-        #[arg(long, short = 'n', default_value_t = 20)]
-        limit: usize,
+        /// Only the first N apps [default: 20 in the table, all with --json or --csv]
+        #[arg(long, short = 'n')]
+        limit: Option<usize>,
+        /// Print the history as JSON (memory and network in bytes)
+        #[arg(long, group = "format")]
+        json: bool,
+        /// Print the history as comma-separated values (memory and network
+        /// in bytes)
+        #[arg(long, group = "format")]
+        csv: bool,
+        /// Every recorded minute of this app (e.g. chrome.exe) instead of
+        /// the summary of all apps
+        #[arg(long, requires = "format", conflicts_with = "limit")]
+        app: Option<String>,
+        /// Write to this file (UTF-8), replacing it, instead of printing
+        #[arg(long, short = 'o', requires = "format")]
+        output: Option<PathBuf>,
     },
     /// Inspect or change this user's RustWTM administrator/startup preference
     GuiStartup {
@@ -483,13 +499,31 @@ fn main() -> anyhow::Result<ExitCode> {
             println!("{}", serde_json::to_string(&settings)?);
             Ok(ExitCode::SUCCESS)
         }
-        Command::History { hours, limit } => history(
-            wtm_ipc::Client::connect(),
+        Command::History {
             hours,
             limit,
-            &mut io::stdout().lock(),
-        )
-        .map(|()| ExitCode::SUCCESS),
+            json,
+            csv,
+            app,
+            output,
+        } => {
+            let client = wtm_ipc::Client::connect();
+            let mut out = io::stdout().lock();
+            let format = match (json, csv) {
+                (true, _) => export::Format::Json,
+                (_, true) => export::Format::Csv,
+                _ => {
+                    history(client, hours, limit.unwrap_or(20), &mut out)?;
+                    return Ok(ExitCode::SUCCESS);
+                }
+            };
+            let text = export_history(client, hours, limit, app.as_deref(), format)?;
+            match output {
+                Some(path) => save_export(&path, format, &text)?,
+                None => out.write_all(&text)?,
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::AppLimit { action } => {
             config::app_limit(action, wtm_ipc::Client::connect, &mut io::stdout().lock())
         }
@@ -694,6 +728,74 @@ fn list_json(
     Ok(value)
 }
 
+fn history_client(client: io::Result<wtm_ipc::Client>) -> anyhow::Result<wtm_ipc::Client> {
+    client.map_err(|e| {
+        anyhow::anyhow!(
+            "{}. History is recorded by the service.",
+            service_connection_message(&e)
+        )
+    })
+}
+
+fn history_report(
+    client: &mut wtm_ipc::Client,
+    hours: u32,
+) -> anyhow::Result<(Vec<wtm_policy::AppStats>, Vec<wtm_policy::Finding>)> {
+    use wtm_ipc::{Request, Response};
+    match client.call(&Request::History { hours })? {
+        Response::History { stats, findings } => Ok((stats, findings)),
+        Response::Error(e) => anyhow::bail!(e),
+        other => anyhow::bail!("unexpected response: {other:?}"),
+    }
+}
+
+/// The history as a JSON or CSV document: a summary of every app or, with
+/// `app`, that app's minutes.
+fn export_history(
+    client: io::Result<wtm_ipc::Client>,
+    hours: u32,
+    limit: Option<usize>,
+    app: Option<&str>,
+    format: export::Format,
+) -> anyhow::Result<Vec<u8>> {
+    use wtm_ipc::{Request, Response};
+    let mut client = history_client(client)?;
+    let mut text = Vec::new();
+    let Some(app) = app else {
+        let (mut stats, findings) = history_report(&mut client, hours)?;
+        stats.truncate(limit.unwrap_or(usize::MAX));
+        export::apps(format, &stats, &findings, &mut text)?;
+        return Ok(text);
+    };
+    let request = Request::AppSeries {
+        app: app.to_owned(),
+        hours,
+    };
+    let rows = match client.call(&request)? {
+        Response::Series(rows) => rows,
+        Response::Error(e) => anyhow::bail!(e),
+        other => anyhow::bail!("unexpected response: {other:?}"),
+    };
+    // Most likely a mistyped name; an empty file would hide that.
+    anyhow::ensure!(
+        !rows.is_empty(),
+        "no usage of \"{app}\" was recorded in the last {hours} h; `wtm history` lists the names"
+    );
+    export::minutes(format, app, &rows, &mut text)?;
+    Ok(text)
+}
+
+/// Writes an export to `path`. CSV starts with a byte order mark: without
+/// it, Excel does not read the names as UTF-8.
+fn save_export(path: &Path, format: export::Format, text: &[u8]) -> anyhow::Result<()> {
+    let mark: &[u8] = match format {
+        export::Format::Csv => b"\xef\xbb\xbf",
+        export::Format::Json => b"",
+    };
+    std::fs::write(path, [mark, text].concat())
+        .map_err(|e| anyhow::anyhow!("writing {}: {e}", path.display()))
+}
+
 /// Prints the service's history report; `client` is the connection attempt.
 fn history(
     client: io::Result<wtm_ipc::Client>,
@@ -701,18 +803,7 @@ fn history(
     limit: usize,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
-    use wtm_ipc::{Request, Response};
-    let mut client = client.map_err(|e| {
-        anyhow::anyhow!(
-            "{}. History is recorded by the service.",
-            service_connection_message(&e)
-        )
-    })?;
-    let (stats, findings) = match client.call(&Request::History { hours })? {
-        Response::History { stats, findings } => (stats, findings),
-        Response::Error(e) => anyhow::bail!(e),
-        other => anyhow::bail!("unexpected response: {other:?}"),
-    };
+    let (stats, findings) = history_report(&mut history_client(client)?, hours)?;
     writeln!(
         out,
         "{:<28} {:>8} {:>8} {:>8} {:>8} {:>10} {:>10} {:>10}",
@@ -886,9 +977,29 @@ mod tests {
             cli.command,
             Command::History {
                 hours: 24,
-                limit: 20
+                limit: None,
+                json: false,
+                csv: false,
+                app: None,
+                output: None,
             }
         ));
+        for ok in [
+            &["--json"][..],
+            &["--csv", "-n", "5", "-o", "history.csv"],
+            &["--csv", "--app", "chrome.exe", "--hours", "168"],
+        ] {
+            assert!(Cli::try_parse_from([&["wtm", "history"], ok].concat()).is_ok());
+        }
+        // One format; a file or a single app needs one.
+        for bad in [
+            &["--json", "--csv"][..],
+            &["-o", "history.csv"],
+            &["--app", "chrome.exe"],
+            &["--csv", "--app", "chrome.exe", "-n", "5"],
+        ] {
+            assert!(Cli::try_parse_from([&["wtm", "history"], bad].concat()).is_err());
+        }
         assert!(Cli::try_parse_from(["wtm", "kill"]).is_err());
         let cli = Cli::try_parse_from(["wtm", "dump", "app", "-d", "C:/dumps"]).unwrap();
         assert!(
@@ -1139,6 +1250,72 @@ mod tests {
             let e = history_text(Response::Events(Vec::new()), 20).unwrap_err();
             assert!(e.to_string().starts_with("unexpected response"), "{e}");
         });
+    }
+
+    #[test]
+    fn history_exports_every_app_unless_limited() {
+        with_fake_service(|| {
+            let export = |limit, format| {
+                let (request, text) = with_reply(sample_history(), |c| {
+                    export_history(c, 6, limit, None, format).unwrap()
+                });
+                assert_eq!(request, Some(Request::History { hours: 6 }));
+                String::from_utf8(text).unwrap()
+            };
+            let csv = export(None, export::Format::Csv);
+            assert_eq!(csv.lines().count(), 4, "{csv}");
+            assert!(csv.contains("\r\nhidden.exe,90,12.5,40,"), "{csv}");
+            assert_eq!(export(Some(1), export::Format::Csv).lines().count(), 2);
+            let json: serde_json::Value =
+                serde_json::from_str(&export(Some(2), export::Format::Json)).unwrap();
+            assert_eq!(json["apps"].as_array().unwrap().len(), 2);
+            assert_eq!(json["findings"][0]["app"], "busy.exe");
+        });
+    }
+
+    #[test]
+    fn history_exports_the_minutes_of_one_app() {
+        with_fake_service(|| {
+            let export = |reply| {
+                with_reply(reply, |c| {
+                    export_history(c, 6, None, Some("busy.exe"), export::Format::Csv)
+                })
+            };
+            let row = wtm_policy::MinuteRow {
+                minute: 1,
+                ..Default::default()
+            };
+            let (request, text) = export(Response::Series(vec![row]));
+            assert_eq!(
+                request,
+                Some(Request::AppSeries {
+                    app: "busy.exe".into(),
+                    hours: 6
+                })
+            );
+            let text = String::from_utf8(text.unwrap()).unwrap();
+            assert!(text.contains("\r\n1970-01-01T00:01:00Z,1,"), "{text}");
+            // A name nothing was recorded for is an error, not an empty file.
+            let e = export(Response::Series(Vec::new())).1.unwrap_err();
+            assert!(e.to_string().contains("no usage of \"busy.exe\""), "{e}");
+            let e = export(Response::Error("database locked".into()))
+                .1
+                .unwrap_err();
+            assert_eq!(e.to_string(), "database locked");
+        });
+    }
+
+    #[test]
+    fn saved_csv_is_marked_as_utf8_for_excel() {
+        let path = std::env::temp_dir().join(format!("wtm-export-{}", std::process::id()));
+        std::fs::write(&path, "an older, longer export").unwrap();
+        save_export(&path, export::Format::Csv, b"app\r\n").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"\xef\xbb\xbfapp\r\n");
+        save_export(&path, export::Format::Json, b"{}").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+        std::fs::remove_file(&path).unwrap();
+        let e = save_export(&path.join("missing"), export::Format::Json, b"{}").unwrap_err();
+        assert!(e.to_string().starts_with("writing "), "{e}");
     }
 
     /// Accepts `budget` writes, then fails every write and flush.

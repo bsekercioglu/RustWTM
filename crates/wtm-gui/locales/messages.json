@@ -11537,6 +11537,42 @@
     "fr": "{0} s'est arrêté alors qu'il dépassait une limite.",
     "es": "{0} se detuvo mientras superaba un límite."
   },
+  "Notify when a temperature stays above": {
+    "tr": "Bir sıcaklık şu değerlerin üzerinde kalırsa bildir",
+    "de": "Benachrichtigen, wenn eine Temperatur dauerhaft darüber liegt",
+    "fr": "Notifier si une température reste au-dessus de",
+    "es": "Notificar si una temperatura permanece por encima de"
+  },
+  "Sensors are then read every 5 s, also in the background, which can keep a hard drive from going to sleep. The CPU temperature needs the PawnIO driver, and the RustWTM service or administrator rights.": {
+    "tr": "Sensörler o zaman arka planda da 5 saniyede bir okunur; bu, sabit diskin uykuya geçmesini engelleyebilir. CPU sıcaklığı için PawnIO sürücüsü ve ayrıca RustWTM hizmeti ya da yönetici hakları gerekir.",
+    "de": "Die Sensoren werden dann alle 5 s gelesen, auch im Hintergrund; das kann eine Festplatte vom Ruhezustand abhalten. Die CPU-Temperatur braucht den PawnIO-Treiber sowie den RustWTM-Dienst oder Administratorrechte.",
+    "fr": "Les capteurs sont alors lus toutes les 5 s, même en arrière-plan, ce qui peut empêcher un disque dur de se mettre en veille. La température du processeur nécessite le pilote PawnIO, ainsi que le service RustWTM ou les droits d'administrateur.",
+    "es": "Los sensores se leen entonces cada 5 s, también en segundo plano, lo que puede impedir que un disco duro entre en reposo. La temperatura de la CPU necesita el controlador PawnIO, además del servicio RustWTM o derechos de administrador."
+  },
+  "{0} is running hot: {1}. It has been at or above {2} for {3}.": {
+    "tr": "{0} çok ısındı: {1}. Sıcaklık {3} boyunca {2} veya üzerinde kaldı.",
+    "de": "{0} ist sehr heiß: {1}. Die Temperatur liegt seit {3} bei {2} oder darüber.",
+    "fr": "{0} chauffe beaucoup : {1}. Sa température est à {2} ou plus depuis {3}.",
+    "es": "{0} está muy caliente: {1}. Lleva {3} a {2} o más."
+  },
+  "{0} has cooled down: it is back below {1}.": {
+    "tr": "{0} soğudu: sıcaklık yeniden {1} altında.",
+    "de": "{0} ist abgekühlt: wieder unter {1}.",
+    "fr": "{0} a refroidi : de nouveau sous {1}.",
+    "es": "{0} se ha enfriado: vuelve a estar por debajo de {1}."
+  },
+  "Sensors": {
+    "tr": "Sensörler",
+    "de": "Sensoren",
+    "fr": "Capteurs",
+    "es": "Sensores"
+  },
+  "Noticed by this window's temperature alerts, which read the sensors every 5 s. Kept only until the window closes; not in recorded incidents.": {
+    "tr": "Bu pencerenin sıcaklık uyarıları fark etti; sensörleri 5 saniyede bir okurlar. Yalnızca pencere kapanana kadar tutulur; kaydedilen olaylarda yer almaz.",
+    "de": "Von den Temperaturwarnungen dieses Fensters bemerkt, die die Sensoren alle 5 s lesen. Wird nur bis zum Schließen des Fensters behalten; nicht in aufgezeichneten Vorfällen.",
+    "fr": "Remarqué par les alertes de température de cette fenêtre, qui lisent les capteurs toutes les 5 s. Conservé seulement jusqu'à la fermeture de la fenêtre ; absent des incidents enregistrés.",
+    "es": "Detectado por las alertas de temperatura de esta ventana, que leen los sensores cada 5 s. Se conserva solo hasta cerrar la ventana; no figura en los incidentes registrados."
+  },
   "Notify when a container stays above": {
     "tr": "Bir konteyner şu değerlerin üzerinde kalırsa bildir",
     "de": "Benachrichtigen, wenn ein Container dauerhaft darüber liegt",

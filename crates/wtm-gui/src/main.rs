@@ -66,6 +66,7 @@ mod settings;
 mod sort;
 mod support_bundle;
 mod telegram_settings;
+mod temperature_alerts;
 mod theme;
 mod threads_view;
 mod toolkit_view;

@@ -559,6 +559,7 @@ struct UiState {
     /// When to pop up on CPU overload.
     alerts: crate::alert::AlertSettings,
     container_alerts: crate::container_alerts::Settings,
+    temperature_alerts: crate::temperature_alerts::Settings,
     /// The close button hides the window; the tray menu exits.
     /// Desktop notifications for notable service events (tray menu).
     notifications: bool,
@@ -726,6 +727,7 @@ struct Prefs {
     cooling_profiles: HashMap<String, wtm_policy::CoolingProfile>,
     alerts: crate::alert::AlertSettings,
     container_alerts: crate::container_alerts::Settings,
+    temperature_alerts: crate::temperature_alerts::Settings,
     /// The tray menu's Notifications check, which reset to on at every start.
     notifications: bool,
     tray_on_close: bool,
@@ -837,6 +839,7 @@ impl UiState {
             cooling_profiles: self.sensors.profiles.clone(),
             alerts: self.alerts,
             container_alerts: self.container_alerts,
+            temperature_alerts: self.temperature_alerts,
             notifications: self.notifications,
             tray_on_close: self.tray_on_close,
             tray_icon: self.tray_icon,
@@ -900,6 +903,7 @@ impl UiState {
         self.sensors.profiles = prefs.cooling_profiles;
         self.alerts = prefs.alerts;
         self.container_alerts = prefs.container_alerts;
+        self.temperature_alerts = prefs.temperature_alerts;
         self.tray_on_close = prefs.tray_on_close;
         self.tray_icon = prefs.tray_icon;
         self.check_updates = prefs.check_updates;
@@ -981,6 +985,7 @@ impl Default for UiState {
             support_bundle: None,
             alerts: crate::alert::AlertSettings::default(),
             container_alerts: Default::default(),
+            temperature_alerts: Default::default(),
             notifications: true,
             tray_on_close: true,
             tray_icon: true,
@@ -1195,6 +1200,8 @@ impl eframe::App for App {
         }
         data.alert_watch.settings = state.alerts;
         data.container_alerts.set_settings(state.container_alerts);
+        data.temperature_alerts
+            .set_settings(state.temperature_alerts);
         data.mark_programs = state.processes.marks;
         // Freeing memory may start from the status bar on any page, or from
         // the tray while the window is hidden.
@@ -3059,6 +3066,7 @@ fn window_settings(ui: &mut Ui, state: &mut UiState, data: &Data) -> Option<UiCo
             },
         );
         crate::container_alerts::settings(ui, &mut state.container_alerts);
+        crate::temperature_alerts::settings(ui, &mut state.temperature_alerts, &data.hardware);
         crate::theme::option_switch(
             ui,
             crate::theme::icon::MONITOR,
@@ -5515,7 +5523,7 @@ fn events(ui: &mut Ui, data: &Data, view: &mut EventsView) -> Vec<Intent> {
                     );
                 });
             ui.add(egui::Label::new(RichText::new(event.source.explanation()).weak()).wrap());
-            if event.about_sensors() {
+            if event.source == Source::Service && event.about_sensors() {
                 ui.add(
                     egui::Label::new(
                         RichText::new(crate::i18n::tr(
@@ -9600,6 +9608,35 @@ mod tests {
     }
 
     #[test]
+    fn temperature_alert_settings_are_kept_start_off_and_reach_the_reader() {
+        use eframe::Storage as _;
+        let mut storage = MemStorage::default();
+        let chosen = crate::temperature_alerts::Settings {
+            enabled: true,
+            cpu: 80.0,
+            gpu: 75.0,
+            ssd: 65.0,
+            hdd: 50.0,
+            seconds: 120,
+        };
+        let state = UiState {
+            temperature_alerts: chosen,
+            ..UiState::default()
+        };
+        eframe::set_value(&mut storage, PREFS_KEY, &state.prefs());
+        let restored = UiState::restored(Some(&storage));
+        assert_eq!(restored.temperature_alerts, chosen);
+        let (mut h, _) = overview_app(data());
+        h.state_mut().state.temperature_alerts = chosen;
+        h.run_steps(2);
+        let settings = h.state().backend.data().temperature_alerts.settings;
+        assert_eq!(settings, chosen);
+        // Saved before temperature alerts existed: off.
+        storage.set_string(PREFS_KEY, "(tab: About)".into());
+        assert!(!UiState::restored(Some(&storage)).temperature_alerts.enabled);
+    }
+
+    #[test]
     fn future_overview_cards_do_not_discard_other_window_preferences() {
         use crate::overview_layout::{Card, Layout};
         use eframe::Storage as _;
@@ -13095,6 +13132,42 @@ o-such-folder",
         h.run();
         assert_eq!(h.state().2.last().unwrap(), "reveal 100 alpha.exe");
         assert!(h.query_by_label("Show sensors").is_none());
+    }
+
+    #[test]
+    fn events_list_temperature_alerts_and_lead_to_the_sensors() {
+        use crate::temperature_alerts::{Kind, Notice};
+        let mut d = data();
+        d.temperature_alerts.notices.push_back(Notice {
+            at: std::time::UNIX_EPOCH + Duration::from_millis(1_700_000_000_200),
+            device: "GeForce".into(),
+            kind: Kind::Hot {
+                celsius: 91.0,
+                limit: 85.0,
+                lasted: Duration::from_secs(60),
+            },
+        });
+        let text = d.temperature_alerts.notices[0].text();
+        let mut h = events_page(d);
+        h.run();
+        h.get_by_role_and_label(egui::accesskit::Role::Button, "Sensors")
+            .click();
+        h.run();
+        assert!(h.query_by_label("1 of 2 events").is_some());
+        h.get_by_label(&text).click();
+        h.run();
+        assert!(
+            h.query_by_label_contains("Noticed by this window's temperature alerts")
+                .is_some()
+        );
+        // That is about the service's own sensor lines.
+        assert!(
+            h.query_by_label_contains("lasted about six seconds")
+                .is_none()
+        );
+        h.get_by_label("Show sensors").click();
+        h.run();
+        assert_eq!(h.state().2, ["sensors"]);
     }
 
     #[test]

@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Temperature alerts**: Settings > This window can notify when the CPU, the
+  graphics card, an SSD or a hard drive stays at or above a temperature for a
+  chosen time, and again when it has cooled down. Each kind has its own
+  limit, and Events and the Performance markers list the alerts too. Off by
+  default. [Details](docs/hardware.md#temperature-alerts)
 - **Alerts of your own**: a rule can now just tell you, such as "Chrome uses
   more than 8 GB for 10 minutes", without limiting or ending anything. *New
   alert* in the rule editor starts one, and it can add up all processes of an

@@ -1,6 +1,6 @@
 //! Removes secrets from text before it leaves the machine. Command lines
 //! carry passwords, tokens and keys more often than they should
-//! (`--password=…`, `https://user:pass@host`, `Authorization: Bearer …`),
+//! (`--password=…`, `-phunter2`, `https://user:pass@host`, `Authorization: Bearer …`),
 //! and paths carry the Windows account name.
 //!
 //! Best effort, by shape: it cannot know every secret, so the consent text
@@ -85,26 +85,12 @@ impl Redactor {
 
     pub fn redact(&self, text: &str) -> String {
         let mut out = String::with_capacity(text.len());
-        let mut secret_next = false;
-        let mut rest = text;
-        while !rest.is_empty() {
-            let space = rest.len() - rest.trim_start().len();
-            out.push_str(&rest[..space]);
-            rest = &rest[space..];
-            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            let token = &rest[..end];
-            rest = &rest[end..];
-            if token.is_empty() {
-                continue;
+        let mut pending = Pending::Nothing;
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                out.push('\n');
             }
-            if secret_next && !token.starts_with('-') {
-                out.push_str(MASK);
-                secret_next = false;
-                continue;
-            }
-            let (masked, flag) = token_redacted(token);
-            secret_next = flag;
-            out.push_str(&masked);
+            pending = redact_line(&assignments(line), pending, &mut out);
         }
         self.hide_user(&out)
     }
@@ -123,24 +109,292 @@ pub fn redact(text: &str) -> String {
     Redactor::for_current_user().redact(text)
 }
 
-/// One whitespace-free token, masked; and whether the next token is the
-/// value of a secret flag (`--password hunter2`, `Bearer abc`).
-fn token_redacted(token: &str) -> (String, bool) {
-    let bare = token.trim_matches(|c| c == '"' || c == '\'');
-    // A flag naming a secret, its value in the next token.
+/// What the argument before this one says about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Nothing,
+    /// The value of a secret flag (`--password hunter2`, `Bearer abc`).
+    Secret,
+    /// The value of a user flag, secret when it is `user:password`.
+    Login,
+}
+
+/// Programs whose short flags carry a password in a way of their own.
+#[derive(Debug, Clone, Copy, Default)]
+struct Program {
+    /// Flags with the password attached (`-phunter2`); case matters.
+    attached: &'static [&'static str],
+    /// Flags with the password in the next argument.
+    separate: &'static [&'static str],
+    curl: bool,
+}
+
+/// The [`Program`] that `token`, a path or a bare name, starts.
+fn program(token: &str) -> Option<Program> {
+    let name = token.trim_matches(['"', '\'']).to_ascii_lowercase();
+    let name = name.rsplit(['\\', '/']).next()?;
+    let name = name.strip_suffix(".exe").unwrap_or(name);
+    let (attached, separate): (&'static [_], &'static [_]) = match name {
+        "7z" | "7za" | "7zr" | "7zg" | "rar" | "unrar" | "winrar" => (&["-p", "-hp"], &[]),
+        "sshpass" => (&["-p"], &[]),
+        "sqlcmd" | "osql" | "isql" | "bcp" => (&["-P"], &[]),
+        "redis-cli" => (&[], &["-a"]),
+        "schtasks" => (&[], &["/rp"]),
+        "curl" => (&[], &[]),
+        _ if name.starts_with("mysql") || name.starts_with("mariadb") => (&["-p"], &[]),
+        _ => return None,
+    };
+    Some(Program {
+        attached,
+        separate,
+        curl: name == "curl",
+    })
+}
+
+/// Masks one line, argument by argument, into `out`; `pending` comes from
+/// the line before and the result goes to the next one.
+fn redact_line(line: &str, mut pending: Pending, out: &mut String) -> Pending {
+    let mut known = Program::default();
+    // Whether `pos` is inside double quotes.
+    let mut inside = false;
+    let mut pos = 0;
+    while pos < line.len() {
+        let rest = &line[pos..];
+        let start = pos + (rest.len() - rest.trim_start().len());
+        out.push_str(&line[pos..start]);
+        let rest = &line[start..];
+        if rest.is_empty() {
+            break;
+        }
+        let token = &rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())];
+        if pending != Pending::Nothing && !token.starts_with('-') {
+            let end = arg_end(line, start, inside);
+            if end > start && (pending == Pending::Secret || is_login(&line[start..end], known)) {
+                out.push_str(MASK);
+                pending = Pending::Nothing;
+                pos = end;
+                continue;
+            }
+        }
+        if let Some((value, end)) = attached_password(line, start, token, inside, known) {
+            out.push_str(&line[start..value]);
+            out.push_str(MASK);
+            // `-password2 hunter2` reads both ways: hide the next one too.
+            pending = secret_flag(token, known);
+            pos = end;
+            // The quote before the flag is copied, its closing one is not yet.
+            inside ^= token.starts_with('"');
+            continue;
+        }
+        known = program(token).unwrap_or(known);
+        let (masked, next) = token_redacted(token, known);
+        out.push_str(&masked);
+        pending = next;
+        inside ^= unescaped_quotes(token) % 2 == 1;
+        pos = start + token.len();
+    }
+    pending
+}
+
+fn unescaped_quotes(s: &str) -> usize {
+    s.match_indices('"')
+        .filter(|&(at, _)| !escaped(s, at))
+        .count()
+}
+
+/// Whether the quote at `at` has an odd number of backslashes before it.
+fn escaped(s: &str, at: usize) -> bool {
+    let before = &s[..at];
+    (before.len() - before.trim_end_matches('\\').len()) % 2 == 1
+}
+
+fn ends_arg(rest: &str) -> bool {
+    rest.chars().next().is_none_or(char::is_whitespace)
+}
+
+/// The opening quote `s` starts with: `"`, `'` or `\"` (inside another
+/// quoted argument).
+fn opening_quote(s: &str) -> Option<&'static str> {
+    ["\"", "'", "\\\""].into_iter().find(|q| s.starts_with(q))
+}
+
+/// Where the text quoted with `quote` and starting at `from` ends.
+fn closing_quote(line: &str, from: usize, quote: &str) -> Option<usize> {
+    let mut at = from;
+    while let Some(found) = line[at..].find(quote) {
+        let close = at + found;
+        let after = &line[close + quote.len()..];
+        at = close + quote.len();
+        match quote {
+            "\"" if escaped(&line[from..], close - from) => {}
+            // A doubled quote is a literal one, unless the argument ends there.
+            "\"" | "'" if after.starts_with(quote) && !ends_arg(&after[quote.len()..]) => {
+                at += quote.len();
+            }
+            // An apostrophe inside a word.
+            "'" if after.starts_with(char::is_alphanumeric) => {}
+            _ => return Some(close),
+        }
+    }
+    None
+}
+
+/// Where the argument starting at `start` ends, its quoted spaces included.
+/// `inside`: `start` is already inside double quotes, whose closing quote
+/// ends the argument. An unclosed quote runs to the end of the line.
+fn arg_end(line: &str, start: usize, inside: bool) -> usize {
+    let mut at = start;
+    if let Some(quote) = opening_quote(&line[start..]) {
+        let from = start + quote.len();
+        if inside && quote == "\"" && ends_arg(&line[from..]) {
+            return start;
+        }
+        match closing_quote(line, from, quote) {
+            Some(close) => at = close + quote.len(),
+            // Not a quote to Windows: an ordinary character.
+            None if quote == "'" => {}
+            None => return line.len(),
+        }
+    }
+    while let Some(c) = line[at..].chars().next() {
+        if c.is_whitespace() {
+            break;
+        }
+        if c == '"' && inside {
+            // The backslash of `\"` belongs to the quote.
+            return at - usize::from(at > start && escaped(&line[start..], at - start));
+        }
+        at += c.len_utf8();
+        if c == '"' && !escaped(&line[start..], at - 1 - start) {
+            match closing_quote(line, at, "\"") {
+                Some(close) => at = close + 1,
+                None => return line.len(),
+            }
+        }
+    }
+    at
+}
+
+/// Words that start with `p`, without it: `-port8080` is not a password.
+const P_WORDS: [&str; 12] = [
+    "arent", "ath", "id", "ipe", "latform", "lugin", "ort", "ref", "rocess", "rofile", "roject",
+    "roxy",
+];
+
+/// A password attached to its flag (`/pwd:hunter2`, `-phunter2`, `curl -ubob:hunter2`):
+/// where it starts and ends.
+fn attached_password(
+    line: &str,
+    start: usize,
+    token: &str,
+    inside: bool,
+    known: Program,
+) -> Option<(usize, usize)> {
+    let quote = opening_quote(token).unwrap_or("");
+    let arg = &token[quote.len()..];
+    // `"-pmy secret"` ends at its closing quote, `-p"my secret"` after it.
+    let end_from = |value: usize| {
+        if quote.is_empty() {
+            arg_end(line, value, inside)
+        } else {
+            closing_quote(line, value, quote).unwrap_or(line.len())
+        }
+    };
+    let value_at = |flag: &str| start + quote.len() + flag.len();
+
+    // `/password:hunter2` (Windows) and `-Password:hunter2` (PowerShell), but
+    // not MSBuild's `-p:Name=value`.
+    if let Some((name, _)) = arg.split_once(':')
+        && let Some(bare) = name.strip_prefix(['/', '-'])
+        && bare.chars().all(name_char)
+        && is_secret_name(bare)
+        && name != "-p"
+    {
+        let value = value_at(name) + 1;
+        let end = end_from(value);
+        return (end > value).then_some((value, end));
+    }
+    for flag in known.attached {
+        if arg.starts_with(flag) {
+            let value = value_at(flag);
+            let end = end_from(value);
+            return (end > value).then_some((value, end));
+        }
+    }
+    if known.curl && arg.starts_with('-') && !arg.starts_with("--") {
+        // Flags without a value may come first: `-sSu bob:hunter2`.
+        let flags = &arg[..arg.find(['u', 'U'])? + 1];
+        if !flags[1..flags.len() - 1]
+            .chars()
+            .all(|c| "0123456#aBfgGiIjJklLnNOqRsSvZ".contains(c))
+        {
+            return None;
+        }
+        let value = value_at(flags);
+        let end = end_from(value);
+        return is_login(&line[value..end], known).then_some((value, end));
+    }
+    // Another program: only what looks like a password.
+    let rest = arg.strip_prefix("-p")?;
+    let value = value_at("-p");
+    let end = end_from(value);
+    let text = &line[value..end];
+    let looks_secret = opening_quote(rest).is_some()
+        || (text.contains(|c: char| c.is_ascii_digit())
+            && text.contains(char::is_alphabetic)
+            && !P_WORDS.iter().any(|w| text.starts_with(w)));
+    (end > value && looks_secret && !text.starts_with([':', '=']) && !text.contains(['\\', '/']))
+        .then_some((value, end))
+}
+
+/// `user:password`, as `-u` takes it. Not a drive path (`python -u C:\x.py`),
+/// a URL or numbers (`docker run -u 1000:1000`).
+fn is_login(value: &str, known: Program) -> bool {
+    let value = value.trim_start_matches(['"', '\'', '\\']);
+    let Some((user, password)) = value.split_once(':') else {
+        return false;
+    };
+    known.curl
+        || !(password.starts_with("//")
+            || (user.len() == 1 && password.starts_with(['\\', '/']))
+            || value
+                .trim_end_matches(['"', '\'', '\\'])
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, ':' | '.')))
+}
+
+/// What a flag without its value (`--password`, `-u`, `Bearer`) says about
+/// the next argument.
+fn secret_flag(token: &str, known: Program) -> Pending {
+    let bare = token.trim_matches(|c| matches!(c, '"' | '\'' | '\\'));
     let flag = bare.trim_start_matches(['-', '/']);
-    if bare.len() != flag.len() && !flag.contains(['=', ':']) && is_secret_name(flag) {
-        return (token.to_owned(), true);
+    if (bare.len() != flag.len() && !flag.contains(['=', ':']) && is_secret_name(flag))
+        || known.separate.iter().any(|f| bare.eq_ignore_ascii_case(f))
+        || bare.eq_ignore_ascii_case("bearer")
+        || bare.eq_ignore_ascii_case("basic")
+    {
+        return Pending::Secret;
     }
-    if bare.eq_ignore_ascii_case("bearer") || bare.eq_ignore_ascii_case("basic") {
-        return (token.to_owned(), true);
+    let curl_user = known.curl && !bare.starts_with("--") && bare.ends_with(['u', 'U']);
+    if matches!(bare, "-u" | "-U" | "--user" | "--proxy-user")
+        || (curl_user && bare.starts_with('-'))
+    {
+        return Pending::Login;
     }
+    Pending::Nothing
+}
+
+/// One whitespace-free token, masked; and what it says about the next one.
+fn token_redacted(token: &str, known: Program) -> (String, Pending) {
+    let next = secret_flag(token, known);
+    if next != Pending::Nothing {
+        return (token.to_owned(), next);
+    }
+    let bare = token.trim_matches(|c| c == '"' || c == '\'');
     if looks_like_token(bare) {
-        return (token.replacen(bare, MASK, 1), false);
+        return (token.replacen(bare, MASK, 1), next);
     }
-    let token = url_credentials(token);
-    let token = assignments(&token);
-    (colon_flag(&token), false)
+    (url_credentials(token), next)
 }
 
 /// `scheme://user:pass@host` without the user and password.
@@ -161,58 +415,82 @@ fn url_credentials(token: &str) -> String {
     out
 }
 
-/// `name=value` pairs (also inside query strings) with secret names masked.
-fn assignments(token: &str) -> String {
-    let mut out = String::with_capacity(token.len());
-    let chars: Vec<(usize, char)> = token.char_indices().collect();
-    let mut i = 0;
+/// `name=value` pairs of one line (also inside query strings) with secret
+/// names masked.
+fn assignments(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
     let mut copied = 0;
-    while i < chars.len() {
-        let (pos, c) = chars[i];
-        if c == '=' {
-            let mut j = i;
-            while j > 0 && name_char(chars[j - 1].1) {
-                j -= 1;
-            }
-            let name = &token[chars[j].0.min(pos)..pos];
-            if is_secret_name(name.trim_start_matches(['-', '/'])) {
-                // A quoted value (`name="v"`) runs to its closing quote.
-                let quote = chars
-                    .get(i + 1)
-                    .map(|c| c.1)
-                    .filter(|c| matches!(c, '"' | '\''));
-                let start = i + 1 + usize::from(quote.is_some());
-                let mut k = start;
-                while k < chars.len() && !quote.map_or(value_end(chars[k].1), |q| chars[k].1 == q) {
-                    k += 1;
-                }
-                if k > start {
-                    let value_at = chars.get(start).map_or(token.len(), |c| c.0);
-                    out.push_str(&token[copied..value_at]);
-                    out.push_str(MASK);
-                    copied = chars.get(k).map_or(token.len(), |c| c.0);
-                    i = k;
-                    continue;
-                }
-            }
+    let mut inside = false;
+    let mut seen = 0;
+    while let Some(found) = line[seen..].find('=') {
+        let equals = seen + found;
+        inside ^= unescaped_quotes(&line[seen..equals]) % 2 == 1;
+        seen = equals + 1;
+        let name_at = line[copied..equals].trim_end_matches(name_char).len() + copied;
+        if !is_secret_name(&line[name_at..equals]) {
+            continue;
         }
-        i += 1;
+        let (from, end) = assigned_value(line, name_at, seen, inside);
+        if end > from {
+            out.push_str(&line[copied..from]);
+            out.push_str(MASK);
+            inside ^= unescaped_quotes(&line[seen..end]) % 2 == 1;
+            copied = end;
+            seen = end;
+        }
     }
-    out.push_str(&token[copied..]);
+    out.push_str(&line[copied..]);
     out
 }
 
-/// `/password:hunter2` (Windows style).
-fn colon_flag(token: &str) -> String {
-    let Some(rest) = token.strip_prefix('/') else {
-        return token.to_owned();
-    };
-    match rest.split_once(':') {
-        Some((name, value)) if !value.is_empty() && is_secret_name(name) => {
-            format!("/{name}:{MASK}")
+/// Where the secret value at `value`, of the name at `name_at`, starts and
+/// ends without its quotes.
+fn assigned_value(line: &str, name_at: usize, value: usize, inside: bool) -> (usize, usize) {
+    let rest = &line[value..];
+    // A quoted value (`name="v"`) runs to its closing quote.
+    if let Some(quote) = opening_quote(rest)
+        && !(inside && quote == "\"" && ends_arg(&rest[1..]))
+    {
+        let from = value + quote.len();
+        match closing_quote(line, from, quote) {
+            Some(close) => return (from, close),
+            None if quote == "'" => {}
+            None => return (from, line.len()),
         }
-        _ => token.to_owned(),
     }
+    let before = &line[..name_at];
+    let slash = before.strip_suffix('/').filter(|b| {
+        b.chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || matches!(c, '"' | '\''))
+    });
+    let before = slash.unwrap_or(before);
+    let flag = slash.is_some() || line[name_at..].starts_with('-');
+    // The quote that opens the whole argument: `"--password=my secret"`.
+    let quote = ["\\\"", "\"", "'"]
+        .into_iter()
+        .find(|q| before.ends_with(q));
+    let end = match quote {
+        Some(quote) => closing_quote(line, value, quote).unwrap_or(line.len()),
+        None if flag => arg_end(line, value, inside),
+        // One field of a quoted connection string; it may hold spaces.
+        None if inside && before.trim_end().ends_with(';') => {
+            closing_quote(line, value, "\"").unwrap_or(line.len())
+        }
+        None => {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || value_end(c))
+                .unwrap_or(rest.len());
+            return (value, value + end);
+        }
+    };
+    let field = &line[value..end];
+    let end = if flag {
+        end
+    } else {
+        value + field.find([';', '&']).unwrap_or(field.len())
+    };
+    (value, end)
 }
 
 /// A well-known key or token, a JWT, or a long opaque string.
@@ -345,7 +623,7 @@ mod tests {
             "app.exe --api-key [redacted] -v"
         );
         assert_eq!(r("tool /pwd:s3cret /quiet"), "tool /pwd:[redacted] /quiet");
-        assert_eq!(r("x \"--token=abc def\""), "x \"--token=[redacted] def\"");
+        assert_eq!(r("x \"--token=abc def\""), "x \"--token=[redacted]\"");
         assert_eq!(
             r("curl -H Authorization: Bearer abc.def.ghi"),
             "curl -H Authorization: Bearer [redacted]"
@@ -365,6 +643,163 @@ mod tests {
             "db Server=x;Password='[redacted]';Database=d"
         );
         assert_eq!(r("app --token=\"\" -v"), "app --token=\"\" -v");
+    }
+
+    #[test]
+    fn masks_every_word_of_a_quoted_secret() {
+        for (text, masked) in [
+            (
+                r#"app --password "my secret phrase" --port 80"#,
+                "app --password [redacted] --port 80",
+            ),
+            (
+                r#"app --password="my secret phrase" -v"#,
+                r#"app --password="[redacted]" -v"#,
+            ),
+            (
+                r#"app "--password=my secret; phrase" -v"#,
+                r#"app "--password=[redacted]" -v"#,
+            ),
+            (r#"app "/pwd=my secret" -v"#, r#"app "/pwd=[redacted]" -v"#),
+            (
+                r#"app "--password" "my secret" -v"#,
+                r#"app "--password" [redacted] -v"#,
+            ),
+            (
+                "app --password 'my secret' -v",
+                "app --password [redacted] -v",
+            ),
+            (
+                r#"app --password "a \"b\" c" -v"#,
+                "app --password [redacted] -v",
+            ),
+            (
+                r#"app --password "a""b c" -v"#,
+                "app --password [redacted] -v",
+            ),
+            (
+                r#"app --password my" secret "phrase -v"#,
+                "app --password [redacted] -v",
+            ),
+            (r#"app /pwd:"my secret" -v"#, "app /pwd:[redacted] -v"),
+            (
+                r#"app "-Password:my secret" -v"#,
+                r#"app "-Password:[redacted]" -v"#,
+            ),
+            // Inside another command.
+            (
+                r#"cmd /c "app --password "my secret"" -v"#,
+                r#"cmd /c "app --password [redacted]" -v"#,
+            ),
+            (
+                r#"cmd /c "app --password \"my secret\" -v" x"#,
+                r#"cmd /c "app --password [redacted] -v" x"#,
+            ),
+            (
+                r#"cmd /c "app --password=\"my secret\" -v" x"#,
+                r#"cmd /c "app --password=\"[redacted]\" -v" x"#,
+            ),
+            (
+                r#"cmd /c "app --password hunter2" "a b""#,
+                r#"cmd /c "app --password [redacted]" "a b""#,
+            ),
+            // Fields of a connection string.
+            (
+                r#"db "Data Source=x;Password=my secret;Database=d e""#,
+                r#"db "Data Source=x;Password=[redacted];Database=d e""#,
+            ),
+            // Never closed: nothing after it can be trusted, on this line.
+            (
+                "app --password \"my secret phrase\nuser: x",
+                "app --password [redacted]\nuser: x",
+            ),
+        ] {
+            assert_eq!(r(text), masked, "{text}");
+        }
+    }
+
+    #[test]
+    fn masks_a_whole_flag_value_with_separators() {
+        assert_eq!(
+            r("app --password=p;4s,s&x --port=80"),
+            "app --password=[redacted] --port=80"
+        );
+    }
+
+    #[test]
+    fn masks_passwords_attached_to_a_short_flag() {
+        for (text, masked) in [
+            ("app -phunter2 -v", "app -p[redacted] -v"),
+            ("app -ppassword1 hunter", "app -p[redacted] [redacted]"),
+            (
+                r#""C:\Program Files\MySQL\bin\mysql.exe" -uroot -phunter db"#,
+                r#""C:\Program Files\MySQL\bin\mysql.exe" -uroot -p[redacted] db"#,
+            ),
+            (
+                r#"mysqldump -p"my secret phrase" db"#,
+                "mysqldump -p[redacted] db",
+            ),
+            (
+                r#"mysqldump "-pmy secret phrase" db"#,
+                r#"mysqldump "-p[redacted]" db"#,
+            ),
+            (
+                r#"cmd /c "7z.exe x a.7z -phunter" "b c""#,
+                r#"cmd /c "7z.exe x a.7z -p[redacted]" "b c""#,
+            ),
+            ("rar a -hphunter x.rar", "rar a -hp[redacted] x.rar"),
+            (
+                "sqlcmd -S db -U sa -Phunter",
+                "sqlcmd -S db -U sa -P[redacted]",
+            ),
+            ("redis-cli -a hunter ping", "redis-cli -a [redacted] ping"),
+            (
+                "schtasks /create /RU bob /RP hunter",
+                "schtasks /create /RU bob /RP [redacted]",
+            ),
+        ] {
+            assert_eq!(r(text), masked, "{text}");
+        }
+    }
+
+    #[test]
+    fn masks_user_and_password_pairs() {
+        for (text, masked) in [
+            (
+                "curl -u bob:hunter2 https://h.example/",
+                "curl -u [redacted] https://h.example/",
+            ),
+            (
+                r#"curl.exe -sSu "bob:my secret" -v"#,
+                "curl.exe -sSu [redacted] -v",
+            ),
+            ("curl -ubob:hunter2 -v", "curl -u[redacted] -v"),
+            ("curl --user bob:hunter2 -v", "curl --user [redacted] -v"),
+            (
+                "curl --proxy-user bob:hunter2 -v",
+                "curl --proxy-user [redacted] -v",
+            ),
+            ("curl -u 1000:1234 -v", "curl -u [redacted] -v"),
+            ("other -u bob:hunter2 -v", "other -u [redacted] -v"),
+        ] {
+            assert_eq!(r(text), masked, "{text}");
+        }
+    }
+
+    #[test]
+    fn keeps_ordinary_short_flags() {
+        for text in [
+            r"python -u C:\app\main.py",
+            "docker run -u 1000:1000 -p8080:80 image",
+            "psql -U postgres -d shop",
+            "curl -o out.txt -L https://h.example/",
+            "mysql -P3306 -uroot shop",
+            "app -port8080 -pid1234 -profile2 -pix_fmt yuv420p",
+            r"app -pC:\data1 -p:Version=1a",
+            r#"firefox.exe -contentproc -parentBuildID 20261201 -prefsLen 1a "x y" tab"#,
+        ] {
+            assert_eq!(r(text), text);
+        }
     }
 
     #[test]

@@ -2424,5 +2424,12 @@
   "Mark 32-bit and unsigned programs": "32비트 및 서명되지 않은 프로그램 표시",
   "Signatures are checked on this PC, without going online.": "서명은 온라인에 연결하지 않고 이 PC에서 확인합니다.",
   "Untrusted signature": "신뢰할 수 없는 서명",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "프로그램 파일이 서명되어 있지만 이 PC는 서명자를 신뢰하지 않습니다. 인증서가 직접 만든 것이거나 철회되었거나 이 PC가 모르는 것일 수 있습니다."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "프로그램 파일이 서명되어 있지만 이 PC는 서명자를 신뢰하지 않습니다. 인증서가 직접 만든 것이거나 철회되었거나 이 PC가 모르는 것일 수 있습니다.",
+  "notify": "알리기",
+  "New alert": "새 경고",
+  "Add up all matching programs": "일치하는 모든 프로그램 합산",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "알리기는 프로그램을 변경하지 않으므로 “모니터링만” 모드에서도 작동합니다.",
+  "{0} is running (rule '{1}')": "{0} 실행 중(규칙 '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0}: 규칙 '{1}'의 한도 초과: {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0}(프로세스 {1}개): 규칙 '{2}'의 한도 초과: {3}"
 }

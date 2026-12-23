@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Alerts of your own**: a rule can now just tell you, such as "Chrome uses
+  more than 8 GB for 10 minutes", without limiting or ending anything. *New
+  alert* in the rule editor starts one, and it can add up all processes of an
+  app. Alerts also work in Monitoring only. In `config.toml` this is the
+  `"notify"` action and `when.total`.
+  [Details](docs/configuration.md#alerts)
 - **Disk use in App history**: each program's bytes read and written are
   recorded every minute, shown as a sortable column and as a graph of the
   selected program, and listed by `wtm history` and the AI assistant's

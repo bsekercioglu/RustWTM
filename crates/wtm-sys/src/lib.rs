@@ -15,6 +15,7 @@ pub mod ending;
 pub mod environment;
 mod error;
 pub mod etw;
+pub mod event_log;
 pub mod explorer;
 mod fasthash;
 pub mod file_dialog;

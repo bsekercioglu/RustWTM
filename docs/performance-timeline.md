@@ -23,8 +23,10 @@ bounded sample buffer; they do not start another collector.
 - **Back to live**, or a double-click on a chart, resumes the moving window.
 - **Recent events in view** lists up to 32 recent events in the visible
   window, each with its source: the service's log (including sensor and
-  cooling changes), actions taken from this window, and container alerts
-  from the window's Docker reader. Selecting one pins its recorded time;
+  cooling changes), actions taken from this window, container alerts
+  from the window's Docker reader, and program crashes and hangs from the
+  Windows Application log (events 1000 and 1002, at most the newest 200 of
+  the last 7 days; the window reads them itself, without the service). Selecting one pins its recorded time;
   event markers appear on the main charts. A marker indicates timing, not
   proof of causation; a container alert's time can be up to one Docker
   reading after the change.

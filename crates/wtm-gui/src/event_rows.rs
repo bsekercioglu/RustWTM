@@ -1,7 +1,7 @@
 //! Every source's events in one list, oldest first: the service's log
 //! (governor decisions, sensor and cooling changes), actions taken from this
-//! window, and the window's container alerts. Shown in Events and as markers
-//! on the Performance charts.
+//! window, the window's container alerts, and the crashes and hangs Windows
+//! recorded. Shown in Events and as markers on the Performance charts.
 
 use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
@@ -20,16 +20,24 @@ pub enum Source {
     Window,
     /// A container alert from this window's Docker reader.
     Docker,
+    /// A crash or hang from the Windows Application log.
+    Windows,
 }
 
 impl Source {
-    pub const ALL: [Source; 3] = [Source::Service, Source::Window, Source::Docker];
+    pub const ALL: [Source; 4] = [
+        Source::Service,
+        Source::Window,
+        Source::Docker,
+        Source::Windows,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Service => crate::i18n::tr("Service"),
             Self::Window => crate::i18n::tr("This window"),
             Self::Docker => "Docker",
+            Self::Windows => "Windows",
         }
     }
 
@@ -46,6 +54,9 @@ impl Source {
             Self::Docker => crate::i18n::tr(
                 "Noticed by this window's Docker reader, which reads every 10 s (every 2 s while Containers or Overview is open), so the change can be up to one reading earlier. Kept only until the window closes; not in recorded incidents.",
             ),
+            Self::Windows => crate::i18n::tr(
+                "Read from the Windows Application log: programs that crashed or stopped responding in the last 7 days, also while RustWTM was closed.",
+            ),
         }
     }
 }
@@ -61,7 +72,7 @@ pub struct Row<'a> {
     pub pid: Option<u32>,
     pub name: Option<&'a str>,
     /// As recorded: the service's English text, or a container notice
-    /// already in the current language.
+    /// or crash already in the current language.
     raw: Cow<'a, str>,
 }
 
@@ -70,7 +81,7 @@ impl Row<'_> {
     /// for every row at once.
     pub fn text(&self) -> Cow<'_, str> {
         match self.source {
-            Source::Docker => Cow::Borrowed(self.raw.as_ref()),
+            Source::Docker | Source::Windows => Cow::Borrowed(self.raw.as_ref()),
             _ => crate::i18n::message(&self.raw),
         }
     }
@@ -124,6 +135,19 @@ pub fn rows(data: &Data) -> Vec<Row<'_>> {
             pid: None,
             name: Some(n.name.as_str()),
             raw: Cow::Owned(n.text()),
+        }
+    }));
+    rows.extend(data.crashes.items.iter().map(|c| {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        c.hash(&mut hash);
+        Row {
+            source: Source::Windows,
+            key: (Source::Windows, hash.finish(), c.unix_ms),
+            unix_ms: c.unix_ms,
+            level: c.level(),
+            pid: c.pid,
+            name: Some(c.name.as_str()),
+            raw: Cow::Owned(c.text()),
         }
     }));
     rows.sort_by_key(|r| r.unix_ms);

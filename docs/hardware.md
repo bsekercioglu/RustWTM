@@ -47,6 +47,36 @@ connection and schedules a new launch.
 [Upstream driver change](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/pull/1857) ·
 [Pinned PawnIO source](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/3d331e3370efb858411f19511373eff65a218701/LibreHardwareMonitorLib/PawnIo/PawnIo.cs)
 
+## Temperature alerts
+
+Settings → This window → *Notify when a temperature stays above* is off by
+default. On, it sends a Windows notification when a device stays at or above
+its limit for the chosen time (60 s by default), and another when it has
+stayed back below for that time (at least 30 s). The limits start at 90 °C for
+the CPU, 85 °C for the GPU, 70 °C for SSDs and 55 °C for hard drives. They are
+starting points, not the manufacturer's: some processors reach 95 °C by design
+under full load. The row shows the current temperatures while alerts are on;
+a CPU or GPU shown as unavailable cannot raise an alert.
+
+Each device is judged by one temperature: the hottest CPU reading, the GPU
+core and the drive's own (composite) temperature. The CPU's distance to its
+limit, a drive's warning and critical limits, and the GPU's hot spot and
+memory junction, which run hotter by design, do not count. Every device is
+followed by itself, also two of the same model.
+
+The sensors are read every 5 s, also while the window waits in the tray. This
+keeps the sensor helper running, and may keep a hard drive from going to
+sleep. A reading older than ten seconds, a device missing from a reading or
+more than 15 seconds between readings (such as a sleeping PC) restarts the
+wait and never raises or ends an alert. After an alert ends, the device stays
+quiet for five minutes.
+
+Events and the Performance charts' event markers list the last 50 notices
+with *Sensors* as their source. At most three notifications are shown per
+reading, and the tray menu's *Notifications* switch silences them all. The
+alerts run in the RustWTM window, also in the tray, and stop when it exits.
+They change nothing: fans stay as they are.
+
 ## Controls
 
 Only actual provider control channels appear. A channel must allow at least

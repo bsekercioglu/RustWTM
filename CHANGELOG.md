@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Temperature alerts**: Settings > This window can notify when the CPU, the
+  graphics card, an SSD or a hard drive stays at or above a temperature for a
+  chosen time, and again when it has cooled down. Each kind has its own
+  limit, and Events and the Performance markers list the alerts too. Off by
+  default. [Details](docs/hardware.md#temperature-alerts)
+
 ## [0.43.0] - 2026-12-23
 
 [Release scope and validation](docs/0.43.0-review.md)

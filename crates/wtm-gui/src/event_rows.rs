@@ -1,7 +1,7 @@
 //! Every source's events in one list, oldest first: the service's log
 //! (governor decisions, sensor and cooling changes), actions taken from this
-//! window, and the window's container alerts. Shown in Events and as markers
-//! on the Performance charts.
+//! window, and the window's container and temperature alerts. Shown in Events
+//! and as markers on the Performance charts.
 
 use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
@@ -20,16 +20,24 @@ pub enum Source {
     Window,
     /// A container alert from this window's Docker reader.
     Docker,
+    /// A temperature alert from this window's sensor readings.
+    Sensors,
 }
 
 impl Source {
-    pub const ALL: [Source; 3] = [Source::Service, Source::Window, Source::Docker];
+    pub const ALL: [Source; 4] = [
+        Source::Service,
+        Source::Window,
+        Source::Docker,
+        Source::Sensors,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Service => crate::i18n::tr("Service"),
             Self::Window => crate::i18n::tr("This window"),
             Self::Docker => "Docker",
+            Self::Sensors => crate::i18n::tr("Sensors"),
         }
     }
 
@@ -46,6 +54,9 @@ impl Source {
             Self::Docker => crate::i18n::tr(
                 "Noticed by this window's Docker reader, which reads every 10 s (every 2 s while Containers or Overview is open), so the change can be up to one reading earlier. Kept only until the window closes; not in recorded incidents.",
             ),
+            Self::Sensors => crate::i18n::tr(
+                "Noticed by this window's temperature alerts, which read the sensors every 5 s. Kept only until the window closes; not in recorded incidents.",
+            ),
         }
     }
 }
@@ -60,8 +71,8 @@ pub struct Row<'a> {
     pub level: EventLevel,
     pub pid: Option<u32>,
     pub name: Option<&'a str>,
-    /// As recorded: the service's English text, or a container notice
-    /// already in the current language.
+    /// As recorded: the service's English text, or a container or temperature
+    /// notice already in the current language.
     raw: Cow<'a, str>,
 }
 
@@ -70,7 +81,7 @@ impl Row<'_> {
     /// for every row at once.
     pub fn text(&self) -> Cow<'_, str> {
         match self.source {
-            Source::Docker => Cow::Borrowed(self.raw.as_ref()),
+            Source::Docker | Source::Sensors => Cow::Borrowed(self.raw.as_ref()),
             _ => crate::i18n::message(&self.raw),
         }
     }
@@ -80,10 +91,12 @@ impl Row<'_> {
         &self.raw
     }
 
-    /// A sensor or fan cooling change logged by the service.
+    /// A temperature alert, or a sensor or fan cooling change logged by the
+    /// service.
     pub fn about_sensors(&self) -> bool {
-        self.source == Source::Service
-            && (self.raw.starts_with("Sensors: ") || self.raw.starts_with("Cooling "))
+        self.source == Source::Sensors
+            || self.source == Source::Service
+                && (self.raw.starts_with("Sensors: ") || self.raw.starts_with("Cooling "))
     }
 }
 
@@ -123,6 +136,24 @@ pub fn rows(data: &Data) -> Vec<Row<'_>> {
             level: n.level(),
             pid: None,
             name: Some(n.name.as_str()),
+            raw: Cow::Owned(n.text()),
+        }
+    }));
+    rows.extend(data.temperature_alerts.notices.iter().map(|n| {
+        let unix_ms =
+            n.at.duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        n.device.hash(&mut hash);
+        format!("{:?}", n.kind).hash(&mut hash);
+        Row {
+            source: Source::Sensors,
+            key: (Source::Sensors, hash.finish(), unix_ms),
+            unix_ms,
+            level: n.level(),
+            pid: None,
+            // A device is not a process; the text names it.
+            name: None,
             raw: Cow::Owned(n.text()),
         }
     }));
@@ -171,6 +202,13 @@ mod tests {
             name: "db-0".into(),
             kind: Kind::Stopped,
         });
+        data.temperature_alerts
+            .notices
+            .push_back(crate::temperature_alerts::Notice {
+                at: UNIX_EPOCH + Duration::from_millis(7_000),
+                device: "GeForce".into(),
+                kind: crate::temperature_alerts::Kind::Cooled { limit: 85.0 },
+            });
         let rows = rows(&data);
         let order: Vec<_> = rows.iter().map(|r| (r.source, r.unix_ms)).collect();
         assert_eq!(
@@ -181,6 +219,7 @@ mod tests {
                 (Source::Docker, 3_000),
                 (Source::Window, 5_000),
                 (Source::Service, 6_000),
+                (Source::Sensors, 7_000),
             ]
         );
         assert_eq!(rows[1].level, EventLevel::Warn);
@@ -188,6 +227,11 @@ mod tests {
         assert_eq!(rows[2].level, EventLevel::Info);
         assert_ne!(rows[1].key, rows[2].key, "two notices of one reading");
         assert!(rows[4].about_sensors());
+        assert!(rows[5].about_sensors());
+        assert_eq!(
+            rows[5].text(),
+            "GeForce has cooled down: it is back below 85 °C."
+        );
         assert!(!rows[0].about_sensors());
         assert!(rows.iter().all(|r| !r.text().is_empty()));
     }

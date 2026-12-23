@@ -565,7 +565,7 @@ impl State {
         self.markers.clear();
         if let Some(window) = self.bounds() {
             // Every source, newest first: the service's log, this window's
-            // actions and its container alerts.
+            // actions and its container and temperature alerts.
             let all = crate::event_rows::rows(data);
             let events: Vec<_> = all
                 .iter()

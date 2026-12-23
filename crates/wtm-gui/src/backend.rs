@@ -457,6 +457,8 @@ pub struct Data {
     pub alert_watch: crate::alert::AlertWatch,
     /// Notices when a container stays over a CPU or memory limit.
     pub container_alerts: crate::container_alerts::Watch,
+    /// Notices when a device stays too hot.
+    pub temperature_alerts: crate::temperature_alerts::Watch,
     /// Each container's last 24 hours, kept by the Docker reader.
     pub container_history: crate::container_history::History,
     /// The service's kill list, from the last configuration loaded.
@@ -805,6 +807,7 @@ impl Backend {
         );
         let mut worker = Worker {
             local_hardware: None,
+            temperatures_at: None,
             startup_impact_at: None,
             firewall_at: None,
             threads: Default::default(),
@@ -899,6 +902,8 @@ struct CpuObservation {
 struct Worker {
     program_marks: crate::program_marks::Checker,
     local_hardware: Option<wtm_core::hardware::LocalHardware>,
+    /// When the sensors were last read for temperature alerts.
+    temperatures_at: Option<Instant>,
     /// When startup impact was last read.
     startup_impact_at: Option<Instant>,
     /// When the firewall rules RustWTM made were last read.
@@ -1036,6 +1041,8 @@ impl Worker {
             self.stop_idle_disk_trace();
             self.tick();
             self.watch_cpu();
+            self.read_temperatures(Instant::now());
+            self.watch_temperatures(Instant::now(), wtm_core::hardware::unix_ms());
             self.check_exits();
             let seconds =
                 crate::experience::cadence(&self.ctx, self.window.load(Ordering::Relaxed));
@@ -1242,6 +1249,49 @@ impl Worker {
                         &[__wtm_i18n_0.to_string(), __wtm_i18n_1.to_string()],
                     )
                 },
+                notify: true,
+            });
+        }
+    }
+
+    /// Keeps the sensors read while temperature alerts are on, also when no
+    /// page shows them.
+    fn read_temperatures(&mut self, now: Instant) {
+        if !self.data().temperature_alerts.settings.enabled {
+            self.temperatures_at = None;
+            return;
+        }
+        let every = crate::temperature_alerts::READ_EVERY;
+        if self
+            .temperatures_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= every)
+        {
+            self.temperatures_at = Some(now);
+            self.load_hardware();
+        }
+    }
+
+    /// Notifies about devices that stay too hot, from the latest reading.
+    fn watch_temperatures(&mut self, now: Instant, unix_ms: u64) {
+        let notices = {
+            let mut data = self.data();
+            let data = &mut *data;
+            data.temperature_alerts.update(now, unix_ms, &data.hardware)
+        };
+        if !self.notifications.load(Ordering::Relaxed) {
+            return;
+        }
+        for notice in notices
+            .iter()
+            .take(crate::temperature_alerts::TOASTS_PER_CHECK)
+        {
+            (self.notify)(&Event {
+                id: 0,
+                unix_ms: 0,
+                level: notice.level(),
+                pid: None,
+                name: None,
+                message: notice.text(),
                 notify: true,
             });
         }
@@ -2284,27 +2334,33 @@ impl Worker {
         }
     }
 
+    /// The latest sensor readings, from the service or, without it, from this
+    /// window's own reader.
+    fn load_hardware(&mut self) {
+        if let Some(client) = self.client.as_mut() {
+            match client.call(&Request::Hardware) {
+                Ok(Response::Hardware(report)) => {
+                    self.data().hardware = report;
+                    self.local_hardware = None;
+                }
+                Ok(other) => self.data().hardware.notice = unexpected(other).to_string(),
+                Err(e) => self.data().hardware.notice = e.to_string(),
+            }
+        } else {
+            let report = self
+                .local_hardware
+                .get_or_insert_with(wtm_core::hardware::LocalHardware::start)
+                .snapshot();
+            self.data().hardware = report;
+        }
+    }
+
     fn load(&mut self, panel: Panel) {
         match panel {
             Panel::Sensors => {
                 let frequency = wtm_core::power::frequency_report();
                 self.data().frequency = Some(frequency);
-                if let Some(client) = self.client.as_mut() {
-                    match client.call(&Request::Hardware) {
-                        Ok(Response::Hardware(report)) => {
-                            self.data().hardware = report;
-                            self.local_hardware = None;
-                        }
-                        Ok(other) => self.data().hardware.notice = unexpected(other).to_string(),
-                        Err(e) => self.data().hardware.notice = e.to_string(),
-                    }
-                } else {
-                    let report = self
-                        .local_hardware
-                        .get_or_insert_with(wtm_core::hardware::LocalHardware::start)
-                        .snapshot();
-                    self.data().hardware = report;
-                }
+                self.load_hardware();
             }
             Panel::Services => {
                 let r = wtm_core::list_services().map_err(|e| e.to_string());
@@ -3452,6 +3508,7 @@ mod tests {
     fn worker() -> Worker {
         Worker {
             local_hardware: None,
+            temperatures_at: None,
             startup_impact_at: None,
             firewall_at: None,
             threads: Default::default(),
@@ -3960,6 +4017,47 @@ mod tests {
         notifications.store(true, Ordering::Relaxed);
         toast(&notice);
         assert_eq!(SHOWN.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn hot_devices_are_notified_from_the_latest_reading() {
+        use wtm_core::hardware::{HardwareReport, Sensor, SensorKind};
+        static SHOWN: AtomicIsize = AtomicIsize::new(0);
+        fn count(e: &Event) {
+            assert!(e.message.contains(" is running hot: 99 °C."), "{e:?}");
+            SHOWN.fetch_add(1, Ordering::SeqCst);
+        }
+        let mut w = worker();
+        w.notify = count;
+        let now = Instant::now();
+        let mut read = |ms: u64, drives: usize, on: bool| {
+            w.notifications.store(on, Ordering::Relaxed);
+            {
+                let mut data = w.data();
+                data.temperature_alerts = Default::default();
+                data.temperature_alerts.settings.enabled = true;
+                data.temperature_alerts.settings.seconds = 0;
+                data.hardware = HardwareReport {
+                    sampled_at_ms: ms,
+                    sensors: (0..drives)
+                        .map(|i| Sensor {
+                            id: format!("/nvme/{i}/temperature/0"),
+                            device: "Drive".into(),
+                            name: "Composite Temperature".into(),
+                            kind: SensorKind::Temperature,
+                            value: Some(99.0),
+                        })
+                        .collect(),
+                    ..Default::default()
+                };
+            }
+            w.watch_temperatures(now, ms);
+            let listed = w.data().temperature_alerts.notices.len();
+            (listed, SHOWN.swap(0, Ordering::SeqCst))
+        };
+        assert_eq!(read(1_000, 1, true), (1, 1));
+        assert_eq!(read(2_000, 1, false), (1, 0), "silenced from the tray");
+        assert_eq!(read(3_000, 5, true), (5, 3), "the others are only listed");
     }
 
     #[derive(Clone, Copy)]

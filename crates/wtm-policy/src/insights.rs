@@ -273,7 +273,7 @@ impl InsightsConfig {
             if matches!(a, Action::CpuCapRelative(_)) {
                 return Err("cpu_cap_relative is not supported for insights; use cpu_cap".into());
             }
-            a.validate()?;
+            a.validate_outside_rules()?;
         }
         Ok(())
     }
@@ -883,7 +883,7 @@ mod tests {
             d.into_iter()
                 .filter_map(|d| match d {
                     Decision::Apply { action, .. } => Some(action),
-                    Decision::Restore { .. } => None,
+                    Decision::Restore { .. } | Decision::Notify { .. } => None,
                 })
                 .collect()
         };

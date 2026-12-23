@@ -520,10 +520,34 @@ fn message_at_depth(english: &str, depth: usize) -> std::borrow::Cow<'_, str> {
                     *value = decimal(std::mem::take(value));
                 }
             }
+            // What a rule's alert measured: "8.4 GiB, CPU 35.0%".
+            if key.contains("is over the limit of rule")
+                && let Some(last) = values.last_mut()
+            {
+                *last = measured(last);
+            }
             return Cow::Owned(format(key, &values));
         }
     }
     Cow::Borrowed(english)
+}
+
+/// Measured values the service lists, with the language's decimal sign and
+/// percent sign: "8,4 GiB, CPU %35,0" in Turkish.
+fn measured(values: &str) -> String {
+    let parts: Vec<String> = values
+        .split(", ")
+        .map(|part| {
+            match part
+                .strip_suffix('%')
+                .and_then(|rest| rest.rsplit_once(' '))
+            {
+                Some((what, number)) => format!("{what} {}", percent(number)),
+                None => decimal(part),
+            }
+        })
+        .collect();
+    parts.join(", ")
 }
 
 fn captures(template: &str, text: &str) -> Option<Vec<String>> {
@@ -1157,6 +1181,20 @@ mod tests {
         assert_eq!(
             message("Rule: kill (rule 'Idle')"),
             "Kural: sonlandır (kural 'Idle')"
+        );
+        assert_eq!(
+            message(
+                "chrome.exe (14 processes) is over the limit of rule 'Chrome': 8.4 GiB, CPU 35.0%"
+            ),
+            "chrome.exe (14 işlem), 'Chrome' kuralının sınırını aştı: 8,4 GiB, CPU %35,0"
+        );
+        assert_eq!(
+            message("a.exe is over the limit of rule 'A 1.5': GPU 80.5%"),
+            "a.exe, 'A 1.5' kuralının sınırını aştı: GPU %80,5"
+        );
+        assert_eq!(
+            message("a.exe is running (rule 'A')"),
+            "a.exe çalışıyor (kural 'A')"
         );
         // A provider's error stays as it came.
         assert_eq!(

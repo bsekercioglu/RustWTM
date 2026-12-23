@@ -2431,5 +2431,12 @@
   "Mark 32-bit and unsigned programs": "Отмечать 32-разрядные и неподписанные программы",
   "Signatures are checked on this PC, without going online.": "Подписи проверяются на этом компьютере, без подключения к интернету.",
   "Untrusted signature": "Недоверенная подпись",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Файл программы подписан, но этот компьютер не доверяет подписавшему. Сертификат может быть самодельным, отозванным или неизвестным этому компьютеру."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Файл программы подписан, но этот компьютер не доверяет подписавшему. Сертификат может быть самодельным, отозванным или неизвестным этому компьютеру.",
+  "notify": "уведомление",
+  "New alert": "Новое оповещение",
+  "Add up all matching programs": "Суммировать все подходящие программы",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Уведомление ничего не меняет в программе, поэтому работает и в режиме «Только мониторинг».",
+  "{0} is running (rule '{1}')": "{0} выполняется (правило '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0}: превышен предел правила '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} (процессов: {1}): превышен предел правила '{2}': {3}"
 }

@@ -2431,5 +2431,12 @@
   "Mark 32-bit and unsigned programs": "标记 32 位和未签名的程序",
   "Signatures are checked on this PC, without going online.": "签名在本机离线检查，不会联网。",
   "Untrusted signature": "不受信任的签名",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "程序文件已签名，但本机不信任签名者。证书可能是自行制作的、已被撤销，或本机未知。"
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "程序文件已签名，但本机不信任签名者。证书可能是自行制作的、已被撤销，或本机未知。",
+  "notify": "通知",
+  "New alert": "新建提醒",
+  "Add up all matching programs": "合计所有匹配的程序",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "通知不会更改程序，因此在“仅监视”模式下也有效。",
+  "{0} is running (rule '{1}')": "{0} 正在运行（规则“{1}”）",
+  "{0} is over the limit of rule '{1}': {2}": "{0} 超出规则“{1}”的限制：{2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0}（{1} 个进程）超出规则“{2}”的限制：{3}"
 }

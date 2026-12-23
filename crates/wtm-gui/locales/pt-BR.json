@@ -2431,5 +2431,12 @@
   "Mark 32-bit and unsigned programs": "Marcar programas de 32 bits e não assinados",
   "Signatures are checked on this PC, without going online.": "As assinaturas são verificadas neste PC, sem acessar a internet.",
   "Untrusted signature": "Assinatura não confiável",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "O arquivo do programa está assinado, mas este PC não confia em quem o assinou. O certificado pode ser de criação própria, ter sido revogado ou ser desconhecido para este PC."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "O arquivo do programa está assinado, mas este PC não confia em quem o assinou. O certificado pode ser de criação própria, ter sido revogado ou ser desconhecido para este PC.",
+  "notify": "notificar",
+  "New alert": "Novo alerta",
+  "Add up all matching programs": "Somar todos os programas correspondentes",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Notificar não altera nada no programa, por isso também funciona em “Somente monitoramento”.",
+  "{0} is running (rule '{1}')": "{0} está em execução (regra '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} está acima do limite da regra '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} processos) está acima do limite da regra '{2}': {3}"
 }

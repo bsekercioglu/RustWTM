@@ -53,6 +53,9 @@ pub fn set(text: &str, rule: &Rule) -> Result<String, String> {
             when.insert("gpu_above", value(f64::from(v)));
         }
         when.insert("for_secs", value(condition.for_secs as i64));
+        if condition.total {
+            when.insert("total", value(true));
+        }
         node.insert("when", Item::Table(when));
     }
     let mut actions = Array::new();

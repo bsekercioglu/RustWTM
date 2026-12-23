@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
   "Windows") and marked on the Performance charts and on Recorded incidents,
   where choosing one shows what the PC was doing at that moment. Includes
   those from while RustWTM was closed.
+- **Alerts of your own**: a rule can now just tell you, such as "Chrome uses
+  more than 8 GB for 10 minutes", without limiting or ending anything. *New
+  alert* in the rule editor starts one, and it can add up all processes of an
+  app. Alerts also work in Monitoring only. In `config.toml` this is the
+  `"notify"` action and `when.total`.
+  [Details](docs/configuration.md#alerts)
 
 ## [0.43.0] - 2026-12-23
 

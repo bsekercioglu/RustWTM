@@ -1,6 +1,9 @@
 //! Per-process rules: match a process, optionally wait for a sustained
 //! condition, then apply a list of actions once per process instance.
 //!
+//! A rule with `only` applies just while that holds: afterwards what it
+//! changed is taken back, and it starts over the next time.
+//!
 //! A rule whose only action is `notify` is an alert: it changes nothing, can
 //! measure all matching processes together, and tells again when the
 //! condition returns after it was over for [`REARM`].
@@ -12,7 +15,7 @@ use serde::Deserialize;
 use wtm_core::control::ProcessRef;
 use wtm_core::{ProcessInfo, protection_reason};
 
-use crate::{Action, Decision, Key, Source, glob_match};
+use crate::{Action, Decision, Key, Moment, Only, Source, glob_match};
 
 /// How long an alert's condition must be over before it may tell again, so
 /// a value going up and down around its limit does not keep notifying.
@@ -29,6 +32,9 @@ pub struct Rule {
     pub matcher: Matcher,
     #[serde(default)]
     pub when: Option<Condition>,
+    /// When the rule applies at all; always without it.
+    #[serde(default)]
+    pub only: Option<Only>,
     pub actions: Vec<Action>,
 }
 
@@ -110,6 +116,9 @@ impl Rule {
                 .is_none_or(|p| matches_every_program(p, &PROBE_PATHS))
         {
             return Err("kill or suspend with this match would hit every program".into());
+        }
+        if let Some(only) = &self.only {
+            only.validate()?;
         }
         if let Some(c) = &self.when {
             if c.total && !self.is_alert() {
@@ -296,6 +305,8 @@ impl Usage {
 struct RuleState {
     since: Option<Instant>,
     fired: bool,
+    /// What it applied and can take back.
+    applied: Vec<Action>,
     /// Since when a fired alert's condition is over.
     over_since: Option<Instant>,
 }
@@ -325,6 +336,8 @@ impl RuleState {
 pub struct RuleEngine {
     rules: Vec<Rule>,
     state: HashMap<(usize, Key), RuleState>,
+    /// Rules with `only` wait until the caller has said what time it is.
+    moment: Option<Moment>,
     /// Alerts on the sum of all matching processes, by rule.
     totals: HashMap<usize, RuleState>,
     /// When each rule last showed desktop notifications.
@@ -337,6 +350,68 @@ impl RuleEngine {
             rules,
             ..Self::default()
         }
+    }
+
+    /// The time and power source that rules with `only` go by from now on.
+    pub fn set_moment(&mut self, moment: Moment) {
+        self.moment = Some(moment);
+    }
+
+    fn applies(rule: &Rule, moment: Option<&Moment>) -> bool {
+        rule.only
+            .as_ref()
+            .is_none_or(|only| moment.is_some_and(|m| only.holds(m)))
+    }
+
+    /// Takes back what rules that no longer apply did to running processes,
+    /// and forgets it, so they act again the next time they apply.
+    fn pause(&mut self, procs: &[ProcessInfo]) -> Vec<Decision> {
+        let mut out = Vec::new();
+        if self.rules.iter().all(|r| r.only.is_none()) {
+            return out;
+        }
+        let applies: Vec<bool> = self
+            .rules
+            .iter()
+            .map(|r| Self::applies(r, self.moment.as_ref()))
+            .collect();
+        self.totals.retain(|idx, _| applies[*idx]);
+        // Per process, the first rule that let go of it.
+        let mut released: HashMap<Key, usize> = HashMap::new();
+        self.state.retain(|(idx, key), state| {
+            if !applies[*idx] && !state.applied.is_empty() {
+                let first = released.entry(*key).or_insert(*idx);
+                *first = (*first).min(*idx);
+            }
+            applies[*idx]
+        });
+        if released.is_empty() {
+            return out;
+        }
+        for p in procs {
+            let key = (p.pid, p.create_time);
+            let Some(&idx) = released.get(&key) else {
+                continue;
+            };
+            let target = ProcessRef::from(p);
+            out.push(Decision::Restore {
+                source: Source::Rule,
+                target: target.clone(),
+                reason: format!("rule '{}' is not active now", self.rules[idx].name),
+            });
+            // That took back every rule's changes: the others' are put back.
+            for (idx, rule) in self.rules.iter().enumerate() {
+                if let Some(state) = self.state.get(&(idx, key)) {
+                    out.extend(state.applied.iter().map(|a| Decision::Apply {
+                        source: Source::Rule,
+                        target: target.clone(),
+                        action: *a,
+                        reason: format!("rule '{}'", rule.name),
+                    }));
+                }
+            }
+        }
+        out
     }
 
     /// Replaces the rules; state is reset because rule indices change.
@@ -358,7 +433,8 @@ impl RuleEngine {
         procs: &[ProcessInfo],
         lookup: &mut dyn FnMut(&ProcessInfo, Detail) -> Option<String>,
     ) -> Vec<Decision> {
-        let out = self.evaluate(now, procs, lookup, false);
+        let mut out = self.pause(procs);
+        out.extend(self.evaluate(now, procs, lookup, false));
         if !self.state.is_empty() {
             let live: HashSet<Key> = procs.iter().map(|p| (p.pid, p.create_time)).collect();
             self.state.retain(|(_, key), _| live.contains(key));
@@ -402,6 +478,9 @@ impl RuleEngine {
         };
         for (idx, rule) in self.rules.iter().enumerate() {
             if unconditional_only && rule.when.is_some() {
+                continue;
+            }
+            if !Self::applies(rule, self.moment.as_ref()) {
                 continue;
             }
             let wait = Duration::from_secs(rule.when.as_ref().map_or(0, |c| c.for_secs));
@@ -481,21 +560,26 @@ impl RuleEngine {
                 }
                 state.fired = true;
                 let target = ProcessRef::from(p);
+                let baseline = p.cpu_percent.max(rule.cpu_baseline().unwrap_or(0.0));
                 for a in &rule.actions {
-                    out.push(if *a == Action::Notify {
+                    if *a == Action::Notify {
                         let message = match &rule.when {
                             Some(c) => rule.over_limit(&p.name, c, &usage),
                             None => format!("{} is running (rule '{}')", p.name, rule.name),
                         };
-                        notify(p, 1, message)
-                    } else {
-                        Decision::Apply {
-                            source: Source::Rule,
-                            target: target.clone(),
-                            action: a
-                                .resolve(p.cpu_percent.max(rule.cpu_baseline().unwrap_or(0.0))),
-                            reason: format!("rule '{}'", rule.name),
-                        }
+                        out.push(notify(p, 1, message));
+                        continue;
+                    }
+                    let action = a.resolve(baseline);
+                    // Ending a program and trimming its memory cannot be undone.
+                    if !matches!(action, Action::Kill | Action::TrimMemory) {
+                        state.applied.push(action);
+                    }
+                    out.push(Decision::Apply {
+                        source: Source::Rule,
+                        target: target.clone(),
+                        action,
+                        reason: format!("rule '{}'", rule.name),
                     });
                 }
             }
@@ -546,6 +630,7 @@ mod tests {
                 cmdline: None,
             },
             when,
+            only: None,
             actions: vec![Action::EcoQos, Action::CpuCap(50.0)],
         }
     }
@@ -708,6 +793,141 @@ mod tests {
         // The rule editor writes both back.
         let text = crate::rule_editor::set("", &chrome_alert(true)).unwrap();
         assert_eq!(parse(&text).unwrap().rules, [chrome_alert(true)]);
+    }
+
+    fn moment(clock: &str, on_battery: bool) -> Moment {
+        Moment {
+            minute: crate::parse_clock(clock).unwrap(),
+            day: crate::Day::Mon,
+            on_battery: Some(on_battery),
+        }
+    }
+
+    /// Each decision as "apply eco_qos" or "restore".
+    fn steps(decisions: &[Decision]) -> Vec<String> {
+        decisions
+            .iter()
+            .map(|d| match d {
+                Decision::Apply { action, .. } => format!("apply {action}"),
+                _ => "restore".to_owned(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_battery_rule_acts_on_battery_and_takes_it_back_when_plugged_in() {
+        let mut saver = rule(
+            Some("a.exe"),
+            None,
+            Some(Condition {
+                cpu_above: Some(10.0),
+                for_secs: 5,
+                ..Default::default()
+            }),
+        );
+        saver.only = Some(Only {
+            power: Some(crate::PowerIs::Battery),
+            ..Default::default()
+        });
+        assert!(saver.validate().is_ok());
+        let mut e = RuleEngine::new(vec![saver]);
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let procs = [proc(10, "a.exe", 50.0, 0)];
+        // The power source is not known yet.
+        assert!(e.tick(at(0), &procs, &mut no_path).is_empty());
+        e.set_moment(moment("12:00", false));
+        assert!(e.tick(at(10), &procs, &mut no_path).is_empty());
+        // `for_secs` counts from being unplugged.
+        e.set_moment(moment("12:00", true));
+        assert!(e.tick(at(20), &procs, &mut no_path).is_empty());
+        assert_eq!(e.tick(at(25), &procs, &mut no_path).len(), 2);
+        assert!(e.tick(at(30), &procs, &mut no_path).is_empty());
+        e.set_moment(moment("12:00", false));
+        let d = e.tick(at(40), &procs, &mut no_path);
+        assert_eq!(steps(&d), ["restore"]);
+        assert!(
+            matches!(&d[0], Decision::Restore { source: Source::Rule, reason, .. }
+            if reason == "rule 'test' is not active now")
+        );
+        assert!(e.tick(at(41), &procs, &mut no_path).is_empty());
+        // Unplugged again: it acts again.
+        e.set_moment(moment("12:00", true));
+        assert!(e.tick(at(50), &procs, &mut no_path).is_empty());
+        assert_eq!(e.tick(at(55), &procs, &mut no_path).len(), 2);
+    }
+
+    #[test]
+    fn a_rule_that_lets_go_leaves_what_other_rules_applied() {
+        let mut hours = rule(Some("a.exe"), None, None);
+        hours.only = Some(Only {
+            hours: Some(crate::Hours::try_from("09:00-18:00".to_owned()).unwrap()),
+            ..Default::default()
+        });
+        let mut always = rule(Some("a.exe"), None, None);
+        always.actions = vec![Action::TrimMemory, Action::CpuCap(20.0)];
+        let mut e = RuleEngine::new(vec![hours, always]);
+        let now = Instant::now();
+        let procs = [proc(10, "a.exe", 0.0, 0)];
+        e.set_moment(moment("17:59", false));
+        assert_eq!(e.tick(now, &procs, &mut no_path).len(), 4);
+        e.set_moment(moment("18:00", false));
+        let d = e.tick(now, &procs, &mut no_path);
+        // The trim was done once and is not repeated.
+        assert_eq!(
+            steps(&d),
+            [
+                "restore".to_owned(),
+                format!("apply {}", Action::CpuCap(20.0))
+            ]
+        );
+        // A program that starts now is left to the other rule.
+        let started = [proc(11, "a.exe", 0.0, 0)];
+        assert_eq!(e.on_started(now, &started, &mut no_path).len(), 2);
+    }
+
+    #[test]
+    fn a_rule_that_only_ends_programs_has_nothing_to_take_back() {
+        let mut r = rule(Some("a.exe"), None, None);
+        r.actions = vec![Action::Kill];
+        r.only = Some(Only {
+            power: Some(crate::PowerIs::Battery),
+            ..Default::default()
+        });
+        let mut e = RuleEngine::new(vec![r]);
+        let now = Instant::now();
+        let procs = [proc(10, "a.exe", 0.0, 0)];
+        e.set_moment(moment("12:00", true));
+        assert_eq!(e.tick(now, &procs, &mut no_path).len(), 1);
+        e.set_moment(moment("12:00", false));
+        assert!(e.tick(now, &procs, &mut no_path).is_empty());
+        assert!(e.state.is_empty());
+    }
+
+    #[test]
+    fn an_alert_with_hours_is_silent_outside_them_and_starts_over() {
+        for total in [true, false] {
+            let mut r = chrome_alert(total);
+            r.only = Some(Only {
+                hours: Some(crate::Hours::try_from("09:00-18:00".to_owned()).unwrap()),
+                ..Default::default()
+            });
+            let mut e = RuleEngine::new(vec![r]);
+            let t0 = Instant::now();
+            let at = |s| t0 + Duration::from_secs(s);
+            let over = [proc(10, "chrome.exe", 1.0, 9216)];
+            e.set_moment(moment("17:00", false));
+            assert!(e.tick(at(0), &over, &mut no_path).is_empty());
+            assert_eq!(told(&e.tick(at(600), &over, &mut no_path)).len(), 1);
+            // It changed nothing, so there is nothing to take back.
+            e.set_moment(moment("18:00", false));
+            assert!(e.tick(at(4200), &over, &mut no_path).is_empty());
+            // The next day the time above the limit counts from the start.
+            e.set_moment(moment("09:00", false));
+            assert!(e.tick(at(58_200), &over, &mut no_path).is_empty());
+            assert!(e.tick(at(58_799), &over, &mut no_path).is_empty());
+            assert_eq!(told(&e.tick(at(58_800), &over, &mut no_path)).len(), 1);
+        }
     }
 
     #[test]

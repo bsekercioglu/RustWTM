@@ -102,6 +102,7 @@ name = "Keep Chrome renderers in check"
 match = { name = "chrome.exe" }            # and/or path = "C:\\Games\\*\\*.exe"
 when = { cpu_above = 20, for_secs = 10 }   # optional; also memory_above_mb, gpu_above
 actions = ["eco_qos", { cpu_cap_relative = 0.5 }]
+only = { power = "battery", hours = "09:00-18:00", days = ["mon", "tue", "wed", "thu", "fri"] }   # optional
 ```
 
 - `match.name` / `match.path`: case-insensitive wildcards (`*`, `?`).
@@ -109,7 +110,20 @@ actions = ["eco_qos", { cpu_cap_relative = 0.5 }]
   share of the whole machine, `memory_above_mb` is private committed memory,
   `gpu_above` is the utilization of the process's busiest GPU engine. Without `when` the
   rule fires as soon as the process is seen (within ~250 ms of start).
-- A rule fires once per process instance.
+- `only`: when the rule applies at all. Everything given must be true.
+  - `power`: `"battery"` or `"plugged_in"`. A desktop PC counts as plugged in.
+  - `hours`: local time, 24-hour clock; the end is not included. An end before
+    the start is on the next day, as in `"22:00-06:00"`.
+  - `days`: `"mon"` to `"sun"`; every day without it. Hours past midnight
+    belong to the day they started on: `"22:00-06:00"` on `"fri"` ends on
+    Saturday morning.
+- When `only` stops being true, what the rule changed is taken back: priority
+  and limits return, and a suspended program continues. An ended program is
+  not started again, and trimmed memory is not read back. The rule starts over
+  the next time it applies, also for programs that are already running, and
+  `for_secs` counts from then.
+- A rule fires once per process instance, or once each time `only` becomes
+  true again.
 
 ### Alerts
 

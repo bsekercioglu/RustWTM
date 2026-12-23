@@ -58,6 +58,20 @@ pub fn set(text: &str, rule: &Rule) -> Result<String, String> {
         }
         node.insert("when", Item::Table(when));
     }
+    if let Some(only) = &rule.only {
+        let mut table = Table::new();
+        if let Some(power) = only.power {
+            table.insert("power", value(power.key()));
+        }
+        if let Some(hours) = only.hours {
+            table.insert("hours", value(hours.to_string()));
+        }
+        if !only.days.is_empty() {
+            let days: Array = only.days.iter().map(|d| d.key()).collect();
+            table.insert("days", value(days));
+        }
+        node.insert("only", Item::Table(table));
+    }
     let mut actions = Array::new();
     for action in &rule.actions {
         actions.push(crate::presets::ladder_item(action));
@@ -132,6 +146,11 @@ mod tests {
                 for_secs: 10,
                 ..Default::default()
             }),
+            only: Some(crate::Only {
+                power: Some(crate::PowerIs::Battery),
+                hours: Some(crate::Hours { from: 540, to: 90 }),
+                days: vec![crate::Day::Mon, crate::Day::Sun],
+            }),
             actions: vec![Action::EcoQos, Action::CpuCapRelative(0.5)],
         };
         let out = set(original, &rule).unwrap();
@@ -160,6 +179,7 @@ mod tests {
                 ..Default::default()
             },
             when: None,
+            only: None,
             actions: vec![Action::EcoQos],
         };
         let b = Rule {

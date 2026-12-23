@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
   app. Alerts also work in Monitoring only. In `config.toml` this is the
   `"notify"` action and `when.total`.
   [Details](docs/configuration.md#alerts)
+- **Rules for battery and working hours**: a rule can apply only on battery
+  or plugged in, between certain hours, and on certain days. When that ends,
+  the rule takes back what it changed. Set it in the rule editor, or with
+  `only` in `config.toml`. [Details](docs/configuration.md#rule)
 
 ## [0.43.0] - 2026-12-23
 

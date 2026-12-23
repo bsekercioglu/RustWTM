@@ -4,7 +4,9 @@ use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_I
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::SystemInformation::{
+    GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
 use windows::Win32::System::Threading::{GetActiveProcessorCount, GetSystemTimes};
 
 use crate::{Error, Result};
@@ -38,6 +40,13 @@ pub struct CpuTimes {
     pub interrupt: u64,
     /// Interrupts serviced so far.
     pub interrupts: u64,
+}
+
+/// The local day of the week (0 is Sunday) and minutes since midnight.
+pub fn local_day_and_minute() -> (u16, u16) {
+    // SAFETY: takes no arguments and only returns the time.
+    let t = unsafe { GetLocalTime() };
+    (t.wDayOfWeek, t.wHour * 60 + t.wMinute)
 }
 
 pub fn cpu_times() -> Result<CpuTimes> {

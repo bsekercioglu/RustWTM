@@ -113,6 +113,7 @@ fn rules() -> Vec<Rule> {
                 name: format!("rule {i}"),
                 matcher,
                 when,
+                only: None,
                 actions: vec![Action::EcoQos],
             }
         })

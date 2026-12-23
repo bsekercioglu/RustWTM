@@ -1183,6 +1183,10 @@ mod tests {
             "Kural: sonlandır (kural 'Idle')"
         );
         assert_eq!(
+            message("Rule: restored (rule 'Idle' is not active now)"),
+            "Kural: geri yüklendi (kural 'Idle' şu anda etkin değil)"
+        );
+        assert_eq!(
             message(
                 "chrome.exe (14 processes) is over the limit of rule 'Chrome': 8.4 GiB, CPU 35.0%"
             ),

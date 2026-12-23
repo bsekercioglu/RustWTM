@@ -306,6 +306,7 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
     let mut governor = Governor::new(config.governor.clone());
     let mut memory_guard = wtm_policy::MemoryGuard::new(config.memory_guard.clone());
     let mut rules = RuleEngine::new(config.rules.clone());
+    let mut on_battery = None;
     let mut kill_watch = wtm_policy::KillWatch::new(config.kill.clone());
     let mut swarm_watch = wtm_policy::SwarmWatch::new();
     // Dry run: when each swarm's cleanup was last reported.
@@ -603,6 +604,9 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
         if config.insights.enabled {
             decisions.extend(insights.tick(&snap.processes, &config.insights));
         }
+        // The last known power source stays while Windows does not know.
+        on_battery = wtm_sys::power::on_battery().or(on_battery);
+        rules.set_moment(moment(on_battery));
         decisions.extend(rules.tick(now, &snap.processes, &mut |p, d| {
             lookup(&mut paths_cache, &mut cmdline_cache, p, d)
         }));
@@ -1019,6 +1023,16 @@ fn cached_command_line(cache: &mut PathCache, p: &ProcessInfo) -> Option<String>
         .entry((p.pid, p.create_time))
         .or_insert_with(|| control::command_line(&ProcessRef::from(p)).ok())
         .clone()
+}
+
+/// The local time and the power source, which rules with `only` go by.
+fn moment(on_battery: Option<bool>) -> wtm_policy::Moment {
+    let (day, minute) = wtm_sys::system::local_day_and_minute();
+    wtm_policy::Moment {
+        minute,
+        day: wtm_policy::Day::from_sunday(day),
+        on_battery,
+    }
 }
 
 /// What rules ask about a process, read once per process.
@@ -2172,6 +2186,12 @@ mod unit_tests {
         let _child = spawn();
         wait_for("watcher exit", || watcher.is_finished().then_some(()));
         watcher.join().unwrap();
+    }
+
+    #[test]
+    fn the_moment_rules_go_by_is_a_real_time_of_day() {
+        let m = moment(Some(true));
+        assert!(m.minute < 24 * 60 && m.on_battery == Some(true));
     }
 
     #[test]

@@ -1,5 +1,8 @@
 //! Per-process rules: match a process, optionally wait for a sustained
 //! condition, then apply a list of actions once per process instance.
+//!
+//! A rule with `only` applies just while that holds: afterwards what it
+//! changed is taken back, and it starts over the next time.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -8,7 +11,7 @@ use serde::Deserialize;
 use wtm_core::control::ProcessRef;
 use wtm_core::{ProcessInfo, protection_reason};
 
-use crate::{Action, Decision, Key, Source, glob_match};
+use crate::{Action, Decision, Key, Moment, Only, Source, glob_match};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +21,9 @@ pub struct Rule {
     pub matcher: Matcher,
     #[serde(default)]
     pub when: Option<Condition>,
+    /// When the rule applies at all; always without it.
+    #[serde(default)]
+    pub only: Option<Only>,
     pub actions: Vec<Action>,
 }
 
@@ -96,6 +102,9 @@ impl Rule {
                 .is_none_or(|p| matches_every_program(p, &PROBE_PATHS))
         {
             return Err("kill or suspend with this match would hit every program".into());
+        }
+        if let Some(only) = &self.only {
+            only.validate()?;
         }
         if let Some(c) = &self.when {
             if c.cpu_above.is_none() && c.memory_above_mb.is_none() && c.gpu_above.is_none() {
@@ -224,20 +233,85 @@ impl Condition {
 struct RuleState {
     since: Option<Instant>,
     fired: bool,
+    /// What it applied and can take back.
+    applied: Vec<Action>,
 }
 
 #[derive(Debug, Default)]
 pub struct RuleEngine {
     rules: Vec<Rule>,
     state: HashMap<(usize, Key), RuleState>,
+    /// Rules with `only` wait until the caller has said what time it is.
+    moment: Option<Moment>,
 }
 
 impl RuleEngine {
     pub fn new(rules: Vec<Rule>) -> Self {
         Self {
             rules,
-            state: HashMap::new(),
+            ..Self::default()
         }
+    }
+
+    /// The time and power source that rules with `only` go by from now on.
+    pub fn set_moment(&mut self, moment: Moment) {
+        self.moment = Some(moment);
+    }
+
+    fn applies(rule: &Rule, moment: Option<&Moment>) -> bool {
+        rule.only
+            .as_ref()
+            .is_none_or(|only| moment.is_some_and(|m| only.holds(m)))
+    }
+
+    /// Takes back what rules that no longer apply did to running processes,
+    /// and forgets it, so they act again the next time they apply.
+    fn pause(&mut self, procs: &[ProcessInfo]) -> Vec<Decision> {
+        let mut out = Vec::new();
+        if self.state.is_empty() || self.rules.iter().all(|r| r.only.is_none()) {
+            return out;
+        }
+        let applies: Vec<bool> = self
+            .rules
+            .iter()
+            .map(|r| Self::applies(r, self.moment.as_ref()))
+            .collect();
+        // Per process, the first rule that let go of it.
+        let mut released: HashMap<Key, usize> = HashMap::new();
+        self.state.retain(|(idx, key), state| {
+            if !applies[*idx] && !state.applied.is_empty() {
+                let first = released.entry(*key).or_insert(*idx);
+                *first = (*first).min(*idx);
+            }
+            applies[*idx]
+        });
+        if released.is_empty() {
+            return out;
+        }
+        for p in procs {
+            let key = (p.pid, p.create_time);
+            let Some(&idx) = released.get(&key) else {
+                continue;
+            };
+            let target = ProcessRef::from(p);
+            out.push(Decision::Restore {
+                source: Source::Rule,
+                target: target.clone(),
+                reason: format!("rule '{}' is not active now", self.rules[idx].name),
+            });
+            // That took back every rule's changes: the others' are put back.
+            for (idx, rule) in self.rules.iter().enumerate() {
+                if let Some(state) = self.state.get(&(idx, key)) {
+                    out.extend(state.applied.iter().map(|a| Decision::Apply {
+                        source: Source::Rule,
+                        target: target.clone(),
+                        action: *a,
+                        reason: format!("rule '{}'", rule.name),
+                    }));
+                }
+            }
+        }
+        out
     }
 
     /// Replaces the rules; state is reset because rule indices change.
@@ -257,7 +331,8 @@ impl RuleEngine {
         procs: &[ProcessInfo],
         lookup: &mut dyn FnMut(&ProcessInfo, Detail) -> Option<String>,
     ) -> Vec<Decision> {
-        let out = self.evaluate(now, procs, lookup, false);
+        let mut out = self.pause(procs);
+        out.extend(self.evaluate(now, procs, lookup, false));
         if !self.state.is_empty() {
             let live: HashSet<Key> = procs.iter().map(|p| (p.pid, p.create_time)).collect();
             self.state.retain(|(_, key), _| live.contains(key));
@@ -303,6 +378,9 @@ impl RuleEngine {
             if unconditional_only && rule.when.is_some() {
                 continue;
             }
+            if !Self::applies(rule, self.moment.as_ref()) {
+                continue;
+            }
             for (i, (p, &protected)) in procs.iter().zip(&protected).enumerate() {
                 if protected || !rule.matcher.name_matches(p) {
                     continue;
@@ -332,10 +410,17 @@ impl RuleEngine {
                 }
                 state.fired = true;
                 let target = ProcessRef::from(p);
-                out.extend(rule.actions.iter().map(|a| Decision::Apply {
+                let baseline = p.cpu_percent.max(rule.cpu_baseline().unwrap_or(0.0));
+                let actions = rule.actions.iter().map(|a| a.resolve(baseline));
+                // Ending a program and trimming its memory cannot be undone.
+                state.applied = actions
+                    .clone()
+                    .filter(|a| !matches!(a, Action::Kill | Action::TrimMemory))
+                    .collect();
+                out.extend(actions.map(|action| Decision::Apply {
                     source: Source::Rule,
                     target: target.clone(),
-                    action: a.resolve(p.cpu_percent.max(rule.cpu_baseline().unwrap_or(0.0))),
+                    action,
                     reason: format!("rule '{}'", rule.name),
                 }));
             }
@@ -386,12 +471,122 @@ mod tests {
                 cmdline: None,
             },
             when,
+            only: None,
             actions: vec![Action::EcoQos, Action::CpuCap(50.0)],
         }
     }
 
     fn no_path(_: &ProcessInfo, _: Detail) -> Option<String> {
         None
+    }
+
+    fn moment(clock: &str, on_battery: bool) -> Moment {
+        Moment {
+            minute: crate::parse_clock(clock).unwrap(),
+            day: crate::Day::Mon,
+            on_battery: Some(on_battery),
+        }
+    }
+
+    /// Each decision as "apply eco_qos" or "restore".
+    fn steps(decisions: &[Decision]) -> Vec<String> {
+        decisions
+            .iter()
+            .map(|d| match d {
+                Decision::Apply { action, .. } => format!("apply {action}"),
+                _ => "restore".to_owned(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_battery_rule_acts_on_battery_and_takes_it_back_when_plugged_in() {
+        let mut saver = rule(
+            Some("a.exe"),
+            None,
+            Some(Condition {
+                cpu_above: Some(10.0),
+                for_secs: 5,
+                ..Default::default()
+            }),
+        );
+        saver.only = Some(Only {
+            power: Some(crate::PowerIs::Battery),
+            ..Default::default()
+        });
+        assert!(saver.validate().is_ok());
+        let mut e = RuleEngine::new(vec![saver]);
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let procs = [proc(10, "a.exe", 50.0, 0)];
+        // The power source is not known yet.
+        assert!(e.tick(at(0), &procs, &mut no_path).is_empty());
+        e.set_moment(moment("12:00", false));
+        assert!(e.tick(at(10), &procs, &mut no_path).is_empty());
+        // `for_secs` counts from being unplugged.
+        e.set_moment(moment("12:00", true));
+        assert!(e.tick(at(20), &procs, &mut no_path).is_empty());
+        assert_eq!(e.tick(at(25), &procs, &mut no_path).len(), 2);
+        assert!(e.tick(at(30), &procs, &mut no_path).is_empty());
+        e.set_moment(moment("12:00", false));
+        let d = e.tick(at(40), &procs, &mut no_path);
+        assert_eq!(steps(&d), ["restore"]);
+        assert!(
+            matches!(&d[0], Decision::Restore { source: Source::Rule, reason, .. }
+            if reason == "rule 'test' is not active now")
+        );
+        assert!(e.tick(at(41), &procs, &mut no_path).is_empty());
+        // Unplugged again: it acts again.
+        e.set_moment(moment("12:00", true));
+        assert!(e.tick(at(50), &procs, &mut no_path).is_empty());
+        assert_eq!(e.tick(at(55), &procs, &mut no_path).len(), 2);
+    }
+
+    #[test]
+    fn a_rule_that_lets_go_leaves_what_other_rules_applied() {
+        let mut hours = rule(Some("a.exe"), None, None);
+        hours.only = Some(Only {
+            hours: Some(crate::Hours::try_from("09:00-18:00".to_owned()).unwrap()),
+            ..Default::default()
+        });
+        let mut always = rule(Some("a.exe"), None, None);
+        always.actions = vec![Action::TrimMemory, Action::CpuCap(20.0)];
+        let mut e = RuleEngine::new(vec![hours, always]);
+        let now = Instant::now();
+        let procs = [proc(10, "a.exe", 0.0, 0)];
+        e.set_moment(moment("17:59", false));
+        assert_eq!(e.tick(now, &procs, &mut no_path).len(), 4);
+        e.set_moment(moment("18:00", false));
+        let d = e.tick(now, &procs, &mut no_path);
+        // The trim was done once and is not repeated.
+        assert_eq!(
+            steps(&d),
+            [
+                "restore".to_owned(),
+                format!("apply {}", Action::CpuCap(20.0))
+            ]
+        );
+        // A program that starts now is left to the other rule.
+        let started = [proc(11, "a.exe", 0.0, 0)];
+        assert_eq!(e.on_started(now, &started, &mut no_path).len(), 2);
+    }
+
+    #[test]
+    fn a_rule_that_only_ends_programs_has_nothing_to_take_back() {
+        let mut r = rule(Some("a.exe"), None, None);
+        r.actions = vec![Action::Kill];
+        r.only = Some(Only {
+            power: Some(crate::PowerIs::Battery),
+            ..Default::default()
+        });
+        let mut e = RuleEngine::new(vec![r]);
+        let now = Instant::now();
+        let procs = [proc(10, "a.exe", 0.0, 0)];
+        e.set_moment(moment("12:00", true));
+        assert_eq!(e.tick(now, &procs, &mut no_path).len(), 1);
+        e.set_moment(moment("12:00", false));
+        assert!(e.tick(now, &procs, &mut no_path).is_empty());
+        assert!(e.state.is_empty());
     }
 
     #[test]

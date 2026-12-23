@@ -7973,6 +7973,90 @@
     "fr": "Durée minimale",
     "es": "Duración mínima"
   },
+  "Any power source": {
+    "tr": "Her güç kaynağı",
+    "de": "Jede Stromquelle",
+    "fr": "Toute source d'alimentation",
+    "es": "Cualquier fuente de alimentación"
+  },
+  "Only between these hours": {
+    "tr": "Yalnızca bu saatler arasında",
+    "de": "Nur zwischen diesen Uhrzeiten",
+    "fr": "Seulement entre ces heures",
+    "es": "Solo entre estas horas"
+  },
+  "Ends the next day": {
+    "tr": "Ertesi gün biter",
+    "de": "Endet am nächsten Tag",
+    "fr": "Se termine le lendemain",
+    "es": "Termina al día siguiente"
+  },
+  "Days": {
+    "tr": "Günler",
+    "de": "Tage",
+    "fr": "Jours",
+    "es": "Días"
+  },
+  "Outside this, the rule takes back what it changed. Programs it ended stay closed.": {
+    "tr": "Bunun dışında kural, yaptığı değişiklikleri geri alır. Sonlandırdığı programlar kapalı kalır.",
+    "de": "Außerhalb davon nimmt die Regel ihre Änderungen zurück. Von ihr beendete Programme bleiben geschlossen.",
+    "fr": "En dehors de cela, la règle annule ses modifications. Les programmes qu'elle a arrêtés restent fermés.",
+    "es": "Fuera de esto, la regla deshace lo que cambió. Los programas que finalizó siguen cerrados."
+  },
+  "The preview leaves out the power source, hours and days.": {
+    "tr": "Önizleme güç kaynağını, saatleri ve günleri dikkate almaz.",
+    "de": "Die Vorschau berücksichtigt Stromquelle, Uhrzeiten und Tage nicht.",
+    "fr": "L'aperçu ne tient pas compte de la source d'alimentation, des heures et des jours.",
+    "es": "La vista previa no tiene en cuenta la fuente de alimentación, las horas ni los días."
+  },
+  "rule '{0}' is not active now": {
+    "tr": "kural '{0}' şu anda etkin değil",
+    "de": "Regel '{0}' ist jetzt nicht aktiv",
+    "fr": "la règle '{0}' n'est pas active actuellement",
+    "es": "la regla '{0}' no está activa ahora"
+  },
+  "Mon": {
+    "tr": "Pzt",
+    "de": "Mo",
+    "fr": "lun.",
+    "es": "lun"
+  },
+  "Tue": {
+    "tr": "Sal",
+    "de": "Di",
+    "fr": "mar.",
+    "es": "mar"
+  },
+  "Wed": {
+    "tr": "Çar",
+    "de": "Mi",
+    "fr": "mer.",
+    "es": "mié"
+  },
+  "Thu": {
+    "tr": "Per",
+    "de": "Do",
+    "fr": "jeu.",
+    "es": "jue"
+  },
+  "Fri": {
+    "tr": "Cum",
+    "de": "Fr",
+    "fr": "ven.",
+    "es": "vie"
+  },
+  "Sat": {
+    "tr": "Cmt",
+    "de": "Sa",
+    "fr": "sam.",
+    "es": "sáb"
+  },
+  "Sun": {
+    "tr": "Paz",
+    "de": "So",
+    "fr": "dim.",
+    "es": "dom"
+  },
   "Add action": {
     "tr": "Eylem ekle",
     "de": "Aktion hinzufügen",

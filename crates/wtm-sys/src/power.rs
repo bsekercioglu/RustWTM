@@ -76,6 +76,19 @@ pub fn battery() -> Option<BatteryStatus> {
     )
 }
 
+/// Whether the PC runs on its battery (or a UPS Windows knows about); `None`
+/// while Windows does not know.
+pub fn on_battery() -> Option<bool> {
+    let mut s = windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+    // SAFETY: `s` is a writable SYSTEM_POWER_STATUS.
+    unsafe { windows::Win32::System::Power::GetSystemPowerStatus(&mut s) }.ok()?;
+    match s.ACLineStatus {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PowerSource {
     Ac,

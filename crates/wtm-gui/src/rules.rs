@@ -3,7 +3,8 @@ use crate::i18n::LocalDecimal;
 use crate::i18n::PercentAffix;
 use eframe::egui::{self, Ui};
 use wtm_policy::{
-    Action, Condition, Config, IoLevel, Matcher, MemoryLevel, Preset, PriorityLevel, Rule,
+    Action, Condition, Config, Day, Hours, IoLevel, Matcher, MemoryLevel, Only, PowerIs, Preset,
+    PriorityLevel, Rule,
 };
 #[derive(Default)]
 pub struct View {
@@ -53,6 +54,102 @@ fn threshold(ui: &mut Ui, label: &str, value: &mut Option<f32>) {
             .labelled_by(label.id);
         }
     });
+}
+/// A time of day in minutes, shown and typed as `09:30`.
+fn clock(ui: &mut Ui, label: egui::Id, value: &mut u16) {
+    ui.add(
+        egui::DragValue::new(value)
+            .range(0..=24 * 60 - 1)
+            .speed(5.0)
+            .custom_formatter(|v, _| wtm_policy::format_clock(v as u16))
+            .custom_parser(|text| wtm_policy::parse_clock(text).map(f64::from)),
+    )
+    .labelled_by(label);
+}
+/// When the rule applies at all: power source, hours and days.
+fn only_when(ui: &mut Ui, only: &mut Option<Only>) {
+    let mut edited = only.clone().unwrap_or_default();
+    ui.horizontal_wrapped(|ui| {
+        let label = ui.label(crate::i18n::tr("Power source"));
+        let name = |p: Option<PowerIs>| {
+            crate::i18n::tr(p.map_or("Any power source", |p: PowerIs| p.label()))
+        };
+        egui::ComboBox::from_id_salt("rule-power")
+            .selected_text(name(edited.power))
+            .show_ui(ui, |ui| {
+                for p in [None, Some(PowerIs::Battery), Some(PowerIs::PluggedIn)] {
+                    ui.selectable_value(&mut edited.power, p, name(p));
+                }
+            })
+            .response
+            .labelled_by(label.id);
+    });
+    ui.horizontal_wrapped(|ui| {
+        let mut enabled = edited.hours.is_some();
+        let label = ui.checkbox(&mut enabled, crate::i18n::tr("Only between these hours"));
+        if label.changed() {
+            edited.hours = enabled.then_some(Hours {
+                from: 9 * 60,
+                to: 18 * 60,
+            });
+        }
+        if let Some(hours) = &mut edited.hours {
+            clock(ui, label.id, &mut hours.from);
+            ui.label("–");
+            clock(ui, label.id, &mut hours.to);
+            if hours.overnight() {
+                ui.weak(crate::i18n::tr("Ends the next day"));
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(crate::i18n::tr("Days"));
+        for day in Day::ALL {
+            // No day chosen means every day.
+            let on = edited.days.is_empty() || edited.days.contains(&day);
+            if ui
+                .selectable_label(on, crate::i18n::tr(day.label()))
+                .clicked()
+            {
+                let mut days: Vec<Day> = Day::ALL
+                    .into_iter()
+                    .filter(|d| (edited.days.is_empty() || edited.days.contains(d)) != (*d == day))
+                    .collect();
+                if days.len() == Day::ALL.len() {
+                    days.clear();
+                } else if days.is_empty() {
+                    // The last day stays: a rule for no day never applies.
+                    days.push(day);
+                }
+                edited.days = days;
+            }
+        }
+    });
+    if !edited.is_empty() {
+        ui.weak(crate::i18n::tr(
+            "Outside this, the rule takes back what it changed. Programs it ended stay closed.",
+        ));
+    }
+    *only = (!edited.is_empty()).then_some(edited);
+}
+/// "On battery · 09:00-18:00 · Mon, Tue" for the list of saved rules.
+fn describe_only(only: &Only) -> String {
+    let mut parts = Vec::new();
+    if let Some(power) = only.power {
+        parts.push(crate::i18n::tr(power.label()).to_owned());
+    }
+    if let Some(hours) = only.hours {
+        parts.push(hours.to_string());
+    }
+    if !only.days.is_empty() {
+        let days: Vec<_> = only
+            .days
+            .iter()
+            .map(|d| crate::i18n::tr(d.label()))
+            .collect();
+        parts.push(days.join(", "));
+    }
+    parts.join(" · ")
 }
 impl View {
     pub fn show(
@@ -131,6 +228,9 @@ impl View {
                             .collect::<Vec<_>>()
                             .join(" · "),
                     );
+                    if let Some(only) = &rule.only {
+                        ui.weak(describe_only(only));
+                    }
                     if ui.button(crate::i18n::tr("Edit rule")).clicked() || edit {
                         self.draft = Some(rule.clone());
                         self.original_name = Some(rule.name.clone());
@@ -155,6 +255,7 @@ impl View {
                     name: String::new(),
                     matcher: Matcher::default(),
                     when: None,
+                    only: None,
                     actions: vec![Action::EcoQos],
                 });
                 self.preview.clear();
@@ -223,6 +324,7 @@ impl View {
                         .labelled_by(label.id);
                     });
                 }
+                only_when(ui, &mut rule.only);
                 ui.separator();
                 ui.strong(crate::i18n::tr("Actions"));
                 for (index, action) in rule.actions.iter_mut().enumerate() {
@@ -368,7 +470,12 @@ impl View {
                         self.error = None;
                         if let Some(snapshot) = &data.snapshot {
                             self.previewed = true;
-                            let mut engine = wtm_policy::RuleEngine::new(vec![rule.clone()]);
+                            // Shows what the rule does while it applies.
+                            let always = Rule {
+                                only: None,
+                                ..rule.clone()
+                            };
+                            let mut engine = wtm_policy::RuleEngine::new(vec![always]);
                             let now = std::time::Instant::now();
                             let mut lookup =
                                 |p: &wtm_core::ProcessInfo, detail: wtm_policy::Detail| {
@@ -420,6 +527,11 @@ impl View {
                 );
             }
             ui.weak(crate::i18n::tr("Preview executes no actions. It assumes this sample persists for the configured duration and uses only cached paths and command lines."));
+            if rule.only.is_some() {
+                ui.weak(crate::i18n::tr(
+                    "The preview leaves out the power source, hours and days.",
+                ));
+            }
             if self.previewed && self.preview.is_empty() {
                 ui.weak(crate::i18n::tr(
                     "No matching programs in the cached sample.",
@@ -493,6 +605,7 @@ impl View {
                     for_secs: 10,
                     ..Default::default()
                 }),
+                only: None,
                 actions: vec![Action::EcoQos, Action::CpuCap(25.0)],
             }),
             ..Default::default()
@@ -534,6 +647,51 @@ mod tests {
                 .is_some()
         );
         assert!(h.state().pending.is_none());
+    }
+
+    #[test]
+    fn hours_and_days_are_chosen_in_the_editor() {
+        let data = crate::backend::Data {
+            config: Some(Ok(("fixture".into(), "dry_run = true\n".into()))),
+            ..Default::default()
+        };
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([1100.0, 1800.0])
+            .build_ui_state(
+                move |ui, v: &mut View| {
+                    v.show(ui, &data);
+                },
+                View::fixture(),
+            );
+        h.run();
+        let only = |h: &egui_kittest::Harness<'_, View>| h.state().draft.clone().unwrap().only;
+        assert_eq!(only(&h), None, "a rule applies always unless limited");
+        h.get_by_label("Only between these hours").click();
+        h.run();
+        h.get_by_label("Sun").click();
+        h.run();
+        let limited = only(&h).unwrap();
+        assert_eq!(limited.hours.unwrap().to_string(), "09:00-18:00");
+        assert_eq!(limited.days, Day::ALL[..6]);
+        assert_eq!(
+            describe_only(&limited),
+            "09:00-18:00 · Mon, Tue, Wed, Thu, Fri, Sat"
+        );
+        // Every day again, and no hours: nothing is left to limit.
+        h.get_by_label("Sun").click();
+        h.run();
+        // The two times share the checkbox's label.
+        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Only between these hours")
+            .click();
+        h.run();
+        assert_eq!(only(&h), None);
+        // The last day cannot be taken off.
+        for day in Day::ALL {
+            h.get_by_label(day.label()).click();
+            h.run();
+        }
+        assert_eq!(only(&h).unwrap().days, [Day::Sun]);
     }
 
     #[test]

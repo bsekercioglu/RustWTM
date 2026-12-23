@@ -1158,6 +1158,10 @@ mod tests {
             message("Rule: kill (rule 'Idle')"),
             "Kural: sonlandır (kural 'Idle')"
         );
+        assert_eq!(
+            message("Rule: restored (rule 'Idle' is not active now)"),
+            "Kural: geri yüklendi (kural 'Idle' şu anda etkin değil)"
+        );
         // A provider's error stays as it came.
         assert_eq!(
             message("Cooling CPU Fan: control failed: access denied"),

@@ -24,6 +24,7 @@ mod presets;
 mod reserve;
 pub mod rule_editor;
 mod rules;
+mod schedule;
 mod swarm;
 mod telegram;
 
@@ -56,6 +57,7 @@ pub use placement::{
 pub use presets::{Preset, set_preset};
 pub use reserve::{RescueCore, RescueStep, ReserveConfig};
 pub use rules::{Condition, Detail, Matcher, Rule, RuleEngine};
+pub use schedule::{Day, Hours, Moment, Only, PowerIs, format_clock, parse_clock};
 pub use swarm::{Swarm, SwarmConfig, SwarmWatch, find_swarms, live_parent};
 pub use telegram::{TELEGRAM_SDDL, TelegramConfig, parse_chats, token_looks_valid};
 

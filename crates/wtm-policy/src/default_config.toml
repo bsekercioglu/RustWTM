@@ -173,7 +173,9 @@ exempt = ["obs*.exe", "discord.exe", "audiodg.exe", "explorer.exe"]
 
 # Per-process rules. `match` takes `name`, `path` and `cmdline` (text the
 # command line contains); `when` is optional (without it the rule fires as
-# soon as the process is seen).
+# soon as the process is seen). `only` limits when the rule applies; what it
+# changed is taken back afterwards, for example:
+# only = { power = "battery", hours = "09:00-18:00", days = ["mon", "tue"] }
 #
 # [[rule]]
 # name = "Keep Chrome renderers in check"

@@ -393,6 +393,7 @@ mod tests {
             [[rule]]
             name = "no miners"
             match = { path = "*\\xmrig*.exe" }
+            only = { power = "plugged_in", hours = "22:00-06:00", days = ["fri", "sat"] }
             actions = ["kill"]
             "#,
         )
@@ -410,7 +411,18 @@ mod tests {
                 Action::CpuCapRelative(0.5)
             ]
         );
-        assert!(c.rules[1].when.is_none());
+        assert!(c.rules[1].when.is_none() && c.rules[0].only.is_none());
+        assert_eq!(
+            c.rules[1].only,
+            Some(crate::Only {
+                power: Some(crate::PowerIs::PluggedIn),
+                hours: Some(crate::Hours {
+                    from: 22 * 60,
+                    to: 6 * 60
+                }),
+                days: vec![crate::Day::Fri, crate::Day::Sat],
+            })
+        );
     }
 
     #[test]
@@ -422,6 +434,8 @@ mod tests {
             "unknown_key = 1",
             "[[rule]]\nname = \"x\"\nmatch = {}\nactions = [\"kill\"]",
             "[[rule]]\nname = \"x\"\nmatch = { name = \"a\" }\nactions = []",
+            "[[rule]]\nname = \"x\"\nmatch = { name = \"a\" }\nonly = {}\nactions = [\"eco_qos\"]",
+            "[[rule]]\nname = \"x\"\nmatch = { name = \"a\" }\nonly = { hours = \"9-18\" }\nactions = [\"eco_qos\"]",
             "sample_interval_ms = 99",
             "[governor]\nhigh_cpu_percent = 101",
             "history_days = 0",

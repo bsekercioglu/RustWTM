@@ -54,7 +54,7 @@ impl GameModeConfig {
             if matches!(a, Action::CpuCapRelative(_)) {
                 return Err("cpu_cap_relative is not supported for game mode; use cpu_cap".into());
             }
-            a.validate()?;
+            a.validate_outside_rules()?;
         }
         Ok(())
     }

@@ -181,7 +181,8 @@ impl Config {
             return Err("governor.recover_cpu_percent must be below high_cpu_percent".into());
         }
         for a in &g.ladder {
-            a.validate().map_err(|e| format!("governor.ladder: {e}"))?;
+            a.validate_outside_rules()
+                .map_err(|e| format!("governor.ladder: {e}"))?;
         }
         self.insights
             .validate()
@@ -372,8 +373,9 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let c = Config::from_toml(&examples).unwrap();
-        assert_eq!(c.rules.len(), 3);
+        assert_eq!(c.rules.len(), 4);
         assert_eq!(c.rules[2].when.as_ref().unwrap().gpu_above, Some(80.0));
+        assert!(c.rules[3].is_alert() && c.rules[3].when.as_ref().unwrap().total);
     }
 
     #[test]

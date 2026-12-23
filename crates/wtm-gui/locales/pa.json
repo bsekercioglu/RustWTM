@@ -2438,5 +2438,12 @@
   "Mark 32-bit and unsigned programs": "32-ਬਿੱਟ ਅਤੇ ਬਿਨਾਂ ਦਸਤਖ਼ਤ ਵਾਲੇ ਪ੍ਰੋਗਰਾਮਾਂ 'ਤੇ ਨਿਸ਼ਾਨ ਲਗਾਓ",
   "Signatures are checked on this PC, without going online.": "ਦਸਤਖ਼ਤ ਔਨਲਾਈਨ ਗਏ ਬਿਨਾਂ ਇਸੇ PC 'ਤੇ ਜਾਂਚੇ ਜਾਂਦੇ ਹਨ।",
   "Untrusted signature": "ਗੈਰ-ਭਰੋਸੇਯੋਗ ਦਸਤਖ਼ਤ",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "ਪ੍ਰੋਗਰਾਮ ਫਾਈਲ 'ਤੇ ਦਸਤਖ਼ਤ ਹਨ, ਪਰ ਇਹ PC ਦਸਤਖ਼ਤ ਕਰਨ ਵਾਲੇ 'ਤੇ ਭਰੋਸਾ ਨਹੀਂ ਕਰਦਾ। ਸਰਟੀਫਿਕੇਟ ਖੁਦ ਬਣਾਇਆ, ਵਾਪਸ ਲਿਆ ਜਾਂ ਇਸ PC ਲਈ ਅਣਜਾਣ ਹੋ ਸਕਦਾ ਹੈ।"
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "ਪ੍ਰੋਗਰਾਮ ਫਾਈਲ 'ਤੇ ਦਸਤਖ਼ਤ ਹਨ, ਪਰ ਇਹ PC ਦਸਤਖ਼ਤ ਕਰਨ ਵਾਲੇ 'ਤੇ ਭਰੋਸਾ ਨਹੀਂ ਕਰਦਾ। ਸਰਟੀਫਿਕੇਟ ਖੁਦ ਬਣਾਇਆ, ਵਾਪਸ ਲਿਆ ਜਾਂ ਇਸ PC ਲਈ ਅਣਜਾਣ ਹੋ ਸਕਦਾ ਹੈ।",
+  "notify": "ਸੂਚਿਤ ਕਰੋ",
+  "New alert": "ਨਵੀਂ ਚੇਤਾਵਨੀ",
+  "Add up all matching programs": "ਸਾਰੇ ਮੇਲ ਖਾਂਦੇ ਪ੍ਰੋਗਰਾਮ ਜੋੜੋ",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "ਸੂਚਿਤ ਕਰਨ ਨਾਲ ਪ੍ਰੋਗਰਾਮ ਵਿੱਚ ਕੁਝ ਨਹੀਂ ਬਦਲਦਾ, ਇਸ ਲਈ ਇਹ “ਸਿਰਫ਼ ਨਿਗਰਾਨੀ” ਵਿੱਚ ਵੀ ਕੰਮ ਕਰਦਾ ਹੈ।",
+  "{0} is running (rule '{1}')": "{0} ਚੱਲ ਰਿਹਾ ਹੈ (ਨਿਯਮ '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} ਨਿਯਮ '{1}' ਦੀ ਸੀਮਾ ਤੋਂ ਉੱਪਰ ਹੈ: {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} ਪ੍ਰੋਸੈਸ) ਨਿਯਮ '{2}' ਦੀ ਸੀਮਾ ਤੋਂ ਉੱਪਰ ਹੈ: {3}"
 }

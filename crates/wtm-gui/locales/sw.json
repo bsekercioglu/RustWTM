@@ -2438,5 +2438,12 @@
   "Mark 32-bit and unsigned programs": "Weka alama kwenye programu za biti 32 na zisizo na saini",
   "Signatures are checked on this PC, without going online.": "Saini hukaguliwa kwenye PC hii, bila kwenda mtandaoni.",
   "Untrusted signature": "Saini isiyoaminika",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Faili ya programu imetiwa saini, lakini PC hii haimwamini aliyeitia saini. Huenda cheti ni cha kujitengenezea, kimeondolewa au hakijulikani na PC hii."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Faili ya programu imetiwa saini, lakini PC hii haimwamini aliyeitia saini. Huenda cheti ni cha kujitengenezea, kimeondolewa au hakijulikani na PC hii.",
+  "notify": "arifu",
+  "New alert": "Tahadhari mpya",
+  "Add up all matching programs": "Jumlisha programu zote zinazolingana",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Kuarifu hakubadilishi chochote kwenye programu, kwa hiyo hufanya kazi pia katika “Ufuatiliaji pekee”.",
+  "{0} is running (rule '{1}')": "{0} inaendeshwa (kanuni '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} imepita kikomo cha kanuni '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} (michakato {1}) imepita kikomo cha kanuni '{2}': {3}"
 }

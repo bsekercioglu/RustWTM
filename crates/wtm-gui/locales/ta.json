@@ -2438,5 +2438,12 @@
   "Mark 32-bit and unsigned programs": "32-பிட் மற்றும் கையொப்பமில்லாத நிரல்களைக் குறியிடு",
   "Signatures are checked on this PC, without going online.": "கையொப்பங்கள் இணையத்துடன் இணையாமல் இந்தக் கணினியிலேயே சரிபார்க்கப்படுகின்றன.",
   "Untrusted signature": "நம்பப்படாத கையொப்பம்",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "நிரல் கோப்பு கையொப்பமிடப்பட்டுள்ளது, ஆனால் கையொப்பமிட்டவரை இந்தக் கணினி நம்பவில்லை. சான்றிதழ் சுயமாக உருவாக்கியதாக, திரும்பப் பெறப்பட்டதாக அல்லது இந்தக் கணினிக்குத் தெரியாததாக இருக்கலாம்."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "நிரல் கோப்பு கையொப்பமிடப்பட்டுள்ளது, ஆனால் கையொப்பமிட்டவரை இந்தக் கணினி நம்பவில்லை. சான்றிதழ் சுயமாக உருவாக்கியதாக, திரும்பப் பெறப்பட்டதாக அல்லது இந்தக் கணினிக்குத் தெரியாததாக இருக்கலாம்.",
+  "notify": "அறிவி",
+  "New alert": "புதிய எச்சரிக்கை",
+  "Add up all matching programs": "பொருந்தும் எல்லா நிரல்களையும் கூட்டு",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "அறிவிப்பது நிரலில் எதையும் மாற்றாது, எனவே “கண்காணிப்பு மட்டும்” நிலையிலும் இது செயல்படும்.",
+  "{0} is running (rule '{1}')": "{0} இயங்குகிறது (விதி '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} விதி '{1}' வரம்பை மீறியுள்ளது: {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} செயல்முறைகள்) விதி '{2}' வரம்பை மீறியுள்ளது: {3}"
 }

@@ -2438,5 +2438,12 @@
   "Mark 32-bit and unsigned programs": "標記 32 位元和未簽署的程式",
   "Signatures are checked on this PC, without going online.": "簽章在這部電腦上離線檢查，不會連線。",
   "Untrusted signature": "不受信任的簽章",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "程式檔案已簽署，但這部電腦不信任簽署者。憑證可能是自行製作、已遭撤銷，或這部電腦不認識。"
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "程式檔案已簽署，但這部電腦不信任簽署者。憑證可能是自行製作、已遭撤銷，或這部電腦不認識。",
+  "notify": "通知",
+  "New alert": "新增提醒",
+  "Add up all matching programs": "合計所有符合的程式",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "通知不會變更程式，因此在「僅監視」模式下也有效。",
+  "{0} is running (rule '{1}')": "{0} 正在執行 (規則「{1}」)",
+  "{0} is over the limit of rule '{1}': {2}": "{0} 超出規則「{1}」的限制：{2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} 個處理程序) 超出規則「{2}」的限制：{3}"
 }

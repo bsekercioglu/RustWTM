@@ -87,6 +87,7 @@ Used by `ladder`, rules and insights.
 | `{ memory_cap_mb = 4096 }` | Committed memory limit per process. |
 | `"suspend"` | Freeze all threads. |
 | `"kill"` | Terminate. |
+| `"notify"` | Only send a notification; the process is left alone. Rules only. |
 
 When several sources act on one process, the most restrictive state wins
 (lowest priority, tightest caps). When a source rolls back, only its own
@@ -123,6 +124,33 @@ only = { power = "battery", hours = "09:00-18:00", days = ["mon", "tue", "wed", 
   `for_secs` counts from then.
 - A rule fires once per process instance, or once each time `only` becomes
   true again.
+
+### Alerts
+
+A rule whose only action is `"notify"` is an alert. It tells you and changes
+nothing, so it also works while `dry_run = true`:
+
+```toml
+[[rule]]
+name = "Chrome memory"
+match = { name = "chrome.exe" }
+when = { memory_above_mb = 8192, for_secs = 600, total = true }
+actions = ["notify"]
+```
+
+- `total = true` compares the sum over all matching processes (CPU and GPU
+  stop at 100%), for apps such as browsers that run as many processes.
+  Without it each process is measured alone. It needs `"notify"` as the only
+  action.
+- An alert tells once, and again only when its condition returns after being
+  over for five minutes. Saving changed rules starts every rule over.
+- One rule shows at most three desktop notifications in five minutes; the
+  others are only listed in Events.
+- The RustWTM window shows the notifications, also from the tray, while
+  *Notifications* is checked in the tray menu. Telegram gets them too when it
+  is set up to send notifications.
+- `"notify"` can stand beside other actions. The rule then fires once per
+  process, and only the other actions wait for `dry_run = false`.
 
 ## `[memory_guard]`
 

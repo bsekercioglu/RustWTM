@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Alerts of your own**: a rule can now just tell you, such as "Chrome uses
+  more than 8 GB for 10 minutes", without limiting or ending anything. *New
+  alert* in the rule editor starts one, and it can add up all processes of an
+  app. Alerts also work in Monitoring only. In `config.toml` this is the
+  `"notify"` action and `when.total`.
+  [Details](docs/configuration.md#alerts)
 - **Rules for battery and working hours**: a rule can apply only on battery
   or plugged in, between certain hours, and on certain days. When that ends,
   the rule takes back what it changed. Set it in the rule editor, or with

@@ -151,6 +151,22 @@ fn describe_only(only: &Only) -> String {
     }
     parts.join(" · ")
 }
+/// "Tell me when it uses more than 4 GB for ten minutes", over all of an
+/// app's processes.
+fn new_alert() -> Rule {
+    Rule {
+        name: String::new(),
+        matcher: Matcher::default(),
+        when: Some(Condition {
+            memory_above_mb: Some(4096),
+            for_secs: 600,
+            total: true,
+            ..Default::default()
+        }),
+        only: None,
+        actions: vec![Action::Notify],
+    }
+}
 impl View {
     pub fn show(
         &mut self,
@@ -261,6 +277,12 @@ impl View {
                 self.preview.clear();
                 self.previewed = false;
             }
+            if ui.button(crate::i18n::tr("New alert")).clicked() {
+                self.original_name = None;
+                self.draft = Some(new_alert());
+                self.preview.clear();
+                self.previewed = false;
+            }
         });
         if let Some(rule) = &mut self.draft {
             let mut preview = false;
@@ -280,6 +302,7 @@ impl View {
                 pattern(ui, "Executable pattern", &mut rule.matcher.name);
                 pattern(ui, "Full path pattern", &mut rule.matcher.path);
                 pattern(ui, "Command line pattern", &mut rule.matcher.cmdline);
+                let alert = rule.is_alert();
                 let mut conditional = rule.when.is_some();
                 if ui
                     .checkbox(
@@ -323,6 +346,14 @@ impl View {
                         )
                         .labelled_by(label.id);
                     });
+                    // Shown when set, so it can be taken off again after
+                    // another action was added.
+                    if alert || when.total {
+                        ui.checkbox(
+                            &mut when.total,
+                            crate::i18n::tr("Add up all matching programs"),
+                        );
+                    }
                 }
                 only_when(ui, &mut rule.only);
                 ui.separator();
@@ -417,6 +448,7 @@ impl View {
                 }
                 ui.menu_button(crate::i18n::tr("Add action"), |ui| {
                     for action in [
+                        Action::Notify,
                         Action::EcoQos,
                         Action::Priority(PriorityLevel::BelowNormal),
                         Action::IoPriority(IoLevel::Low),
@@ -437,6 +469,11 @@ impl View {
                         }
                     }
                 });
+                if rule.actions.contains(&Action::Notify) {
+                    ui.weak(crate::i18n::tr(
+                        "Notify changes nothing in the program, so it also works in Monitoring only.",
+                    ));
+                }
                 if wtm_policy::rule_editor::destructive(rule) {
                     crate::theme::colored(
                         ui,
@@ -511,6 +548,9 @@ impl View {
                                             "{} · PID {} → {}",
                                             target.name, target.pid, action
                                         ))
+                                    }
+                                    wtm_policy::Decision::Notify { message, .. } => {
+                                        Some(crate::i18n::message(message).into_owned())
                                     }
                                     _ => None,
                                 })
@@ -647,6 +687,37 @@ mod tests {
                 .is_some()
         );
         assert!(h.state().pending.is_none());
+    }
+
+    #[test]
+    fn a_new_alert_only_notifies_and_adds_up_the_app() {
+        let data = crate::backend::Data {
+            config: Some(Ok(("fixture".into(), "dry_run = true\n".into()))),
+            ..Default::default()
+        };
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([1100.0, 1800.0])
+            .build_ui_state(
+                move |ui, v: &mut View| {
+                    v.show(ui, &data);
+                },
+                View::default(),
+            );
+        h.run();
+        h.get_by_label("New alert").click();
+        h.run();
+        let draft = h.state().draft.clone().unwrap();
+        assert!(draft.is_alert() && draft.when.unwrap().total);
+        // Processes can also be measured one by one.
+        h.get_by_label("Add up all matching programs").click();
+        h.run();
+        let draft = h.state().draft.clone().unwrap();
+        assert!(!draft.when.unwrap().total);
+        // An ordinary rule does not offer the sum.
+        h.get_by_label("New rule").click();
+        h.run();
+        assert!(h.query_by_label("Add up all matching programs").is_none());
     }
 
     #[test]

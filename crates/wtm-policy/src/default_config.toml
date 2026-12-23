@@ -173,8 +173,9 @@ exempt = ["obs*.exe", "discord.exe", "audiodg.exe", "explorer.exe"]
 
 # Per-process rules. `match` takes `name`, `path` and `cmdline` (text the
 # command line contains); `when` is optional (without it the rule fires as
-# soon as the process is seen). `only` limits when the rule applies; what it
-# changed is taken back afterwards, for example:
+# soon as the process is seen). The action "notify" only tells you, also while
+# dry_run = true; `total` then adds up all matching processes. `only` limits
+# when the rule applies; what it changed is taken back afterwards, for example:
 # only = { power = "battery", hours = "09:00-18:00", days = ["mon", "tue"] }
 #
 # [[rule]]
@@ -194,3 +195,9 @@ exempt = ["obs*.exe", "discord.exe", "audiodg.exe", "explorer.exe"]
 # match = { path = "C:\\Users\\*\\AppData\\*" }
 # when = { gpu_above = 80, for_secs = 60 }
 # actions = ["suspend"]
+#
+# [[rule]]
+# name = "Chrome memory"
+# match = { name = "chrome.exe" }
+# when = { memory_above_mb = 8192, for_secs = 600, total = true }
+# actions = ["notify"]

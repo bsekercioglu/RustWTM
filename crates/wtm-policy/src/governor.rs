@@ -266,7 +266,7 @@ mod tests {
         ds.iter()
             .filter_map(|d| match d {
                 Decision::Apply { target, action, .. } => Some((target.pid, *action)),
-                Decision::Restore { .. } => None,
+                Decision::Restore { .. } | Decision::Notify { .. } => None,
             })
             .collect()
     }

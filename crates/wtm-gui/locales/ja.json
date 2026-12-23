@@ -2424,5 +2424,12 @@
   "Mark 32-bit and unsigned programs": "32 ビットと未署名のプログラムに印を付ける",
   "Signatures are checked on this PC, without going online.": "署名はオンラインに接続せず、この PC 上で確認します。",
   "Untrusted signature": "信頼されていない署名",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "プログラム ファイルは署名されていますが、この PC は署名者を信頼していません。証明書が自作のもの、取り消されたもの、またはこの PC にとって未知のものである可能性があります。"
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "プログラム ファイルは署名されていますが、この PC は署名者を信頼していません。証明書が自作のもの、取り消されたもの、またはこの PC にとって未知のものである可能性があります。",
+  "notify": "通知する",
+  "New alert": "新しいアラート",
+  "Add up all matching programs": "一致するすべてのプログラムを合計",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "通知はプログラムを何も変更しないため、「監視のみ」でも機能します。",
+  "{0} is running (rule '{1}')": "{0} が実行中です (ルール '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} がルール '{1}' の上限を超えています: {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1} 個のプロセス) がルール '{2}' の上限を超えています: {3}"
 }

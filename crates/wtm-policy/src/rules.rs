@@ -1,7 +1,11 @@
 //! Per-process rules: match a process, optionally wait for a sustained
 //! condition, then apply a list of actions once per process instance.
+//!
+//! A rule whose only action is `notify` is an alert: it changes nothing, can
+//! measure all matching processes together, and tells again when the
+//! condition returns after it was over for [`REARM`].
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -9,6 +13,13 @@ use wtm_core::control::ProcessRef;
 use wtm_core::{ProcessInfo, protection_reason};
 
 use crate::{Action, Decision, Key, Source, glob_match};
+
+/// How long an alert's condition must be over before it may tell again, so
+/// a value going up and down around its limit does not keep notifying.
+const REARM: Duration = Duration::from_secs(5 * 60);
+/// Desktop notifications of one rule within [`REARM`]; further ones are only
+/// logged, so a rule matching many processes cannot flood the desktop.
+const DESKTOP_NOTIFICATIONS: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +61,9 @@ pub struct Condition {
     pub gpu_above: Option<f32>,
     /// How long all given thresholds must hold.
     pub for_secs: u64,
+    /// Compare the sum over all matching processes, for apps that run as
+    /// many processes (browsers). Only for alerts.
+    pub total: bool,
 }
 
 impl Rule {
@@ -98,6 +112,9 @@ impl Rule {
             return Err("kill or suspend with this match would hit every program".into());
         }
         if let Some(c) = &self.when {
+            if c.total && !self.is_alert() {
+                return Err("when.total needs `notify` as the only action".into());
+            }
             if c.cpu_above.is_none() && c.memory_above_mb.is_none() && c.gpu_above.is_none() {
                 return Err("when needs `cpu_above`, `memory_above_mb` and/or `gpu_above`".into());
             }
@@ -127,6 +144,19 @@ impl Rule {
             _ => {}
         }
         self.actions.iter().try_for_each(Action::validate)
+    }
+
+    /// Whether the rule only tells the user and changes nothing.
+    pub fn is_alert(&self) -> bool {
+        !self.actions.is_empty() && self.actions.iter().all(|a| *a == Action::Notify)
+    }
+
+    fn over_limit(&self, who: &str, condition: &Condition, usage: &Usage) -> String {
+        format!(
+            "{who} is over the limit of rule '{}': {}",
+            self.name,
+            condition.describe(usage)
+        )
     }
 
     /// The least CPU a process has when this rule fires on it.
@@ -211,12 +241,54 @@ impl<'a> Details<'a> {
 }
 
 impl Condition {
-    fn holds(&self, p: &ProcessInfo) -> bool {
-        self.cpu_above.is_none_or(|c| p.cpu_percent > c)
+    fn holds(&self, u: &Usage) -> bool {
+        self.cpu_above.is_none_or(|c| u.cpu > c)
             && self
                 .memory_above_mb
-                .is_none_or(|mb| p.private_bytes > mb.saturating_mul(1 << 20))
-            && self.gpu_above.is_none_or(|g| p.gpu_percent > g)
+                .is_none_or(|mb| u.memory > mb.saturating_mul(1 << 20))
+            && self.gpu_above.is_none_or(|g| u.gpu > g)
+    }
+
+    /// The measured values this condition looks at: "8.4 GiB, CPU 35%".
+    fn describe(&self, u: &Usage) -> String {
+        let mut parts = Vec::new();
+        if self.memory_above_mb.is_some() {
+            parts.push(wtm_core::format_bytes(u.memory as f64));
+        }
+        if self.cpu_above.is_some() {
+            parts.push(format!("CPU {:.1}%", u.cpu));
+        }
+        if self.gpu_above.is_some() {
+            parts.push(format!("GPU {:.1}%", u.gpu));
+        }
+        parts.join(", ")
+    }
+}
+
+/// What conditions compare, of one process or summed over several.
+#[derive(Debug, Clone, Copy, Default)]
+struct Usage {
+    cpu: f32,
+    memory: u64,
+    gpu: f32,
+}
+
+impl From<&ProcessInfo> for Usage {
+    fn from(p: &ProcessInfo) -> Self {
+        Self {
+            cpu: p.cpu_percent,
+            memory: p.private_bytes,
+            gpu: p.gpu_percent,
+        }
+    }
+}
+
+impl Usage {
+    /// Shares of the CPU and the GPU stay within 100%.
+    fn add(&mut self, p: &ProcessInfo) {
+        self.cpu = (self.cpu + p.cpu_percent).min(100.0);
+        self.memory = self.memory.saturating_add(p.private_bytes);
+        self.gpu = (self.gpu + p.gpu_percent).min(100.0);
     }
 }
 
@@ -224,19 +296,46 @@ impl Condition {
 struct RuleState {
     since: Option<Instant>,
     fired: bool,
+    /// Since when a fired alert's condition is over.
+    over_since: Option<Instant>,
+}
+
+impl RuleState {
+    /// Follows a condition; `true` once it has held for `wait`.
+    fn holding(&mut self, now: Instant, holds: bool, wait: Duration) -> bool {
+        if !holds {
+            self.since = None;
+            return false;
+        }
+        now - *self.since.get_or_insert(now) >= wait
+    }
+
+    /// Lets a fired alert fire again once its condition was over for long
+    /// enough.
+    fn rearm(&mut self, now: Instant, holds: bool) {
+        if holds {
+            self.over_since = None;
+        } else if now - *self.over_since.get_or_insert(now) >= REARM {
+            *self = Self::default();
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct RuleEngine {
     rules: Vec<Rule>,
     state: HashMap<(usize, Key), RuleState>,
+    /// Alerts on the sum of all matching processes, by rule.
+    totals: HashMap<usize, RuleState>,
+    /// When each rule last showed desktop notifications.
+    shown: HashMap<usize, VecDeque<Instant>>,
 }
 
 impl RuleEngine {
     pub fn new(rules: Vec<Rule>) -> Self {
         Self {
             rules,
-            state: HashMap::new(),
+            ..Self::default()
         }
     }
 
@@ -245,6 +344,8 @@ impl RuleEngine {
         if rules != self.rules {
             self.rules = rules;
             self.state.clear();
+            self.totals.clear();
+            self.shown.clear();
         }
     }
 
@@ -303,41 +404,100 @@ impl RuleEngine {
             if unconditional_only && rule.when.is_some() {
                 continue;
             }
+            let wait = Duration::from_secs(rule.when.as_ref().map_or(0, |c| c.for_secs));
+            let alert = rule.is_alert();
+            let mut notify = |target: &ProcessInfo, processes, message| {
+                let shown = self.shown.entry(idx).or_default();
+                while shown.front().is_some_and(|at| now - *at >= REARM) {
+                    shown.pop_front();
+                }
+                let desktop = shown.len() < DESKTOP_NOTIFICATIONS;
+                if desktop {
+                    shown.push_back(now);
+                }
+                Decision::Notify {
+                    target: ProcessRef::from(target),
+                    processes,
+                    message,
+                    desktop,
+                }
+            };
+            if let Some(condition) = rule.when.as_ref().filter(|c| c.total) {
+                let mut usage = Usage::default();
+                let mut members: Vec<&ProcessInfo> = Vec::new();
+                for (i, (p, &protected)) in procs.iter().zip(&protected).enumerate() {
+                    if !protected
+                        && rule.matcher.name_matches(p)
+                        && rule.matcher.details_match(i, p, &mut details)
+                    {
+                        usage.add(p);
+                        members.push(p);
+                    }
+                }
+                let state = self.totals.entry(idx).or_default();
+                let holds = condition.holds(&usage);
+                if state.fired {
+                    state.rearm(now, holds);
+                } else if state.holding(now, holds, wait)
+                    && let Some(largest) = members.iter().max_by_key(|p| p.private_bytes)
+                {
+                    state.fired = true;
+                    out.push(notify(
+                        largest,
+                        members.len(),
+                        match members.len() {
+                            1 => rule.over_limit(&largest.name, condition, &usage),
+                            n => rule.over_limit(
+                                &format!("{} ({n} processes)", largest.name),
+                                condition,
+                                &usage,
+                            ),
+                        },
+                    ));
+                }
+                continue;
+            }
             for (i, (p, &protected)) in procs.iter().zip(&protected).enumerate() {
                 if protected || !rule.matcher.name_matches(p) {
                     continue;
                 }
                 let key = (idx, (p.pid, p.create_time));
-                // State is only kept for processes a rule matches, not for
-                // every rule and process pair.
-                if self.state.get(&key).is_some_and(|s| s.fired)
-                    || !rule.matcher.details_match(i, p, &mut details)
-                {
+                let usage = Usage::from(p);
+                let holds = rule.when.as_ref().is_none_or(|c| c.holds(&usage));
+                if let Some(state) = self.state.get_mut(&key).filter(|s| s.fired) {
+                    if alert {
+                        state.rearm(now, holds);
+                    }
                     continue;
                 }
+                if !rule.matcher.details_match(i, p, &mut details) {
+                    continue;
+                }
+                // State is only kept for processes a rule matches, not for
+                // every rule and process pair.
                 let state = self.state.entry(key).or_default();
-                let ready = match &rule.when {
-                    None => true,
-                    Some(c) if c.holds(p) => {
-                        let since = *state.since.get_or_insert(now);
-                        now - since >= Duration::from_secs(c.for_secs)
-                    }
-                    Some(_) => {
-                        state.since = None;
-                        false
-                    }
-                };
-                if !ready {
+                if !state.holding(now, holds, wait) {
                     continue;
                 }
                 state.fired = true;
                 let target = ProcessRef::from(p);
-                out.extend(rule.actions.iter().map(|a| Decision::Apply {
-                    source: Source::Rule,
-                    target: target.clone(),
-                    action: a.resolve(p.cpu_percent.max(rule.cpu_baseline().unwrap_or(0.0))),
-                    reason: format!("rule '{}'", rule.name),
-                }));
+                for a in &rule.actions {
+                    out.push(if *a == Action::Notify {
+                        let message = match &rule.when {
+                            Some(c) => rule.over_limit(&p.name, c, &usage),
+                            None => format!("{} is running (rule '{}')", p.name, rule.name),
+                        };
+                        notify(p, 1, message)
+                    } else {
+                        Decision::Apply {
+                            source: Source::Rule,
+                            target: target.clone(),
+                            action: a
+                                .resolve(p.cpu_percent.max(rule.cpu_baseline().unwrap_or(0.0))),
+                            reason: format!("rule '{}'", rule.name),
+                        }
+                    });
+                }
             }
         }
         out
@@ -392,6 +552,162 @@ mod tests {
 
     fn no_path(_: &ProcessInfo, _: Detail) -> Option<String> {
         None
+    }
+
+    /// "Tell me when Chrome stays above 8 GB for ten minutes."
+    fn chrome_alert(total: bool) -> Rule {
+        Rule {
+            actions: vec![Action::Notify],
+            ..rule(
+                Some("chrome.exe"),
+                None,
+                Some(Condition {
+                    memory_above_mb: Some(8192),
+                    for_secs: 600,
+                    total,
+                    ..Default::default()
+                }),
+            )
+        }
+    }
+
+    /// The messages, and whether each is shown on the desktop.
+    fn told(decisions: &[Decision]) -> Vec<(&str, bool)> {
+        decisions
+            .iter()
+            .map(|d| match d {
+                Decision::Notify {
+                    message, desktop, ..
+                } => (message.as_str(), *desktop),
+                other => panic!("an alert only notifies: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_alert_on_the_total_tells_once_and_again_after_it_was_over() {
+        let r = chrome_alert(true);
+        assert!(r.validate().is_ok() && r.is_alert());
+        let mut e = RuleEngine::new(vec![r]);
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        // No process is above the limit by itself.
+        let chrome = |each| {
+            vec![
+                proc(10, "chrome.exe", 1.0, each),
+                proc(11, "chrome.exe", 1.0, each + 1024),
+                proc(12, "other.exe", 1.0, 90_000),
+            ]
+        };
+        let (over, under) = (chrome(4096), chrome(1024));
+        assert!(e.tick(at(0), &over, &mut no_path).is_empty());
+        assert!(e.tick(at(599), &over, &mut no_path).is_empty());
+        let d = e.tick(at(600), &over, &mut no_path);
+        assert_eq!(
+            told(&d),
+            [(
+                "chrome.exe (2 processes) is over the limit of rule 'test': 9.0 GiB",
+                true
+            )]
+        );
+        assert!(matches!(&d[0], Decision::Notify { processes: 2, target, .. } if target.pid == 11));
+        assert!(
+            e.tick(at(5000), &over, &mut no_path).is_empty(),
+            "told once"
+        );
+        // A short dip does not make it tell again.
+        assert!(e.tick(at(5001), &under, &mut no_path).is_empty());
+        assert!(e.tick(at(5100), &over, &mut no_path).is_empty());
+        assert!(e.tick(at(5800), &over, &mut no_path).is_empty());
+        // Over for five minutes, also by Chrome being closed.
+        assert!(e.tick(at(6000), &under, &mut no_path).is_empty());
+        assert!(e.tick(at(6300), &[], &mut no_path).is_empty());
+        assert!(e.tick(at(6400), &over, &mut no_path).is_empty());
+        // One process left: named as any single process.
+        let one = [proc(10, "chrome.exe", 1.0, 9216)];
+        assert_eq!(
+            told(&e.tick(at(7000), &one, &mut no_path)),
+            [("chrome.exe is over the limit of rule 'test': 9.0 GiB", true)]
+        );
+    }
+
+    #[test]
+    fn an_alert_per_process_tells_again_and_other_rules_do_not() {
+        let mut act = chrome_alert(false);
+        act.actions = vec![Action::EcoQos];
+        let mut e = RuleEngine::new(vec![chrome_alert(false), act]);
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let over = [proc(10, "chrome.exe", 1.0, 9216)];
+        let under = [proc(10, "chrome.exe", 1.0, 1024)];
+        assert!(e.tick(at(0), &over, &mut no_path).is_empty());
+        let d = e.tick(at(600), &over, &mut no_path);
+        assert_eq!(d.len(), 2);
+        assert_eq!(
+            told(&d[..1]),
+            [("chrome.exe is over the limit of rule 'test': 9.0 GiB", true)]
+        );
+        assert!(e.tick(at(700), &under, &mut no_path).is_empty());
+        assert!(e.tick(at(1000), &under, &mut no_path).is_empty());
+        assert!(e.tick(at(1001), &over, &mut no_path).is_empty());
+        assert_eq!(told(&e.tick(at(1601), &over, &mut no_path)).len(), 1);
+    }
+
+    #[test]
+    fn many_matches_do_not_flood_the_desktop() {
+        let mut r = rule(Some("a.exe"), None, None);
+        r.actions = vec![Action::Notify];
+        let mut e = RuleEngine::new(vec![r]);
+        let t0 = Instant::now();
+        let started = |pids: std::ops::Range<u32>| -> Vec<ProcessInfo> {
+            pids.map(|pid| proc(pid, "a.exe", 0.0, 0)).collect()
+        };
+        let d = e.on_started(t0, &started(10..15), &mut no_path);
+        let told = told(&d);
+        assert_eq!(told[0], ("a.exe is running (rule 'test')", true));
+        assert_eq!(told.iter().filter(|(_, desktop)| *desktop).count(), 3);
+        assert_eq!(told.len(), 5, "the others are still logged");
+        let later = |s, pid| {
+            let now = t0 + Duration::from_secs(s);
+            (now, started(pid..pid + 1))
+        };
+        let mut desktop = |(now, procs): (Instant, Vec<ProcessInfo>)| {
+            let d = e.on_started(now, &procs, &mut no_path);
+            matches!(d[..], [Decision::Notify { desktop: true, .. }])
+        };
+        assert!(!desktop(later(299, 20)));
+        assert!(desktop(later(300, 21)));
+    }
+
+    #[test]
+    fn notify_and_total_are_only_accepted_where_they_work() {
+        let parse = crate::Config::from_toml;
+        let alert = |actions: &str| {
+            parse(&format!(
+                "[[rule]]\nname = \"r\"\nmatch = {{ name = \"chrome.exe\" }}\n\
+                 when = {{ memory_above_mb = 8192, for_secs = 600, total = true }}\n\
+                 actions = [{actions}]\n"
+            ))
+        };
+        assert_eq!(
+            alert("\"notify\"").unwrap().rules[0].actions,
+            [Action::Notify]
+        );
+        for actions in ["\"kill\"", "\"notify\", \"eco_qos\""] {
+            let e = alert(actions).unwrap_err().to_string();
+            assert!(e.contains("when.total needs `notify`"), "{e}");
+        }
+        for text in [
+            "[governor]\nladder = [\"notify\"]\n",
+            "[insights]\ngrowth_actions = [\"notify\"]\n",
+            "[game_mode]\nactions = [\"notify\"]\n",
+        ] {
+            let e = parse(text).unwrap_err().to_string();
+            assert!(e.contains("notify is only supported in rules"), "{e}");
+        }
+        // The rule editor writes both back.
+        let text = crate::rule_editor::set("", &chrome_alert(true)).unwrap();
+        assert_eq!(parse(&text).unwrap().rules, [chrome_alert(true)]);
     }
 
     #[test]

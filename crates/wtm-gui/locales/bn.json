@@ -2424,5 +2424,12 @@
   "Mark 32-bit and unsigned programs": "৩২-বিট ও স্বাক্ষরহীন প্রোগ্রাম চিহ্নিত করুন",
   "Signatures are checked on this PC, without going online.": "স্বাক্ষর এই পিসিতেই, অনলাইনে না গিয়ে যাচাই করা হয়।",
   "Untrusted signature": "অবিশ্বস্ত স্বাক্ষর",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "প্রোগ্রাম ফাইলটি স্বাক্ষরিত, কিন্তু এই পিসি স্বাক্ষরকারীকে বিশ্বাস করে না। সার্টিফিকেটটি নিজে তৈরি, প্রত্যাহার করা বা এই পিসির অজানা হতে পারে।"
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "প্রোগ্রাম ফাইলটি স্বাক্ষরিত, কিন্তু এই পিসি স্বাক্ষরকারীকে বিশ্বাস করে না। সার্টিফিকেটটি নিজে তৈরি, প্রত্যাহার করা বা এই পিসির অজানা হতে পারে।",
+  "notify": "জানান",
+  "New alert": "নতুন সতর্কতা",
+  "Add up all matching programs": "মিলে যাওয়া সব প্রোগ্রাম যোগ করুন",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "জানানো প্রোগ্রামে কিছুই বদলায় না, তাই এটি “শুধু মনিটরিং” মোডেও কাজ করে।",
+  "{0} is running (rule '{1}')": "{0} চলছে (নিয়ম '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0} নিয়ম '{1}'-এর সীমার উপরে: {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} ({1}টি প্রসেস) নিয়ম '{2}'-এর সীমার উপরে: {3}"
 }

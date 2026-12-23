@@ -2424,5 +2424,12 @@
   "Mark 32-bit and unsigned programs": "Позначати 32-розрядні та непідписані програми",
   "Signatures are checked on this PC, without going online.": "Підписи перевіряються на цьому ПК, без підключення до інтернету.",
   "Untrusted signature": "Недовірений підпис",
-  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Файл програми підписано, але цей ПК не довіряє тому, хто його підписав. Сертифікат може бути саморобним, відкликаним або невідомим цьому ПК."
+  "The program file is signed, but this PC does not trust who signed it. The certificate may be self-made, withdrawn, or not known to this PC.": "Файл програми підписано, але цей ПК не довіряє тому, хто його підписав. Сертифікат може бути саморобним, відкликаним або невідомим цьому ПК.",
+  "notify": "сповіщення",
+  "New alert": "Нове сповіщення",
+  "Add up all matching programs": "Підсумувати всі відповідні програми",
+  "Notify changes nothing in the program, so it also works in Monitoring only.": "Сповіщення нічого не змінює в програмі, тому працює і в режимі «Лише моніторинг».",
+  "{0} is running (rule '{1}')": "{0} виконується (правило '{1}')",
+  "{0} is over the limit of rule '{1}': {2}": "{0}: перевищено ліміт правила '{1}': {2}",
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": "{0} (процесів: {1}): перевищено ліміт правила '{2}': {3}"
 }

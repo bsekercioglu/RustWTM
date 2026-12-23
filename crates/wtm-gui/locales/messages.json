@@ -14554,5 +14554,47 @@
     "de": "Die Programmdatei ist signiert, aber dieser PC vertraut dem Unterzeichner nicht. Das Zertifikat kann selbst erstellt, zurückgezogen oder diesem PC unbekannt sein.",
     "fr": "Le fichier du programme est signé, mais ce PC ne fait pas confiance au signataire. Le certificat peut être auto-signé, révoqué ou inconnu de ce PC.",
     "es": "El archivo del programa está firmado, pero este PC no confía en quien lo firmó. El certificado puede ser de creación propia, estar retirado o ser desconocido para este PC."
+  },
+  "notify": {
+    "tr": "haber ver",
+    "de": "benachrichtigen",
+    "fr": "notifier",
+    "es": "notificar"
+  },
+  "New alert": {
+    "tr": "Yeni uyarı",
+    "de": "Neue Warnung",
+    "fr": "Nouvelle alerte",
+    "es": "Nueva alerta"
+  },
+  "Add up all matching programs": {
+    "tr": "Eşleşen tüm programları topla",
+    "de": "Alle passenden Programme zusammenzählen",
+    "fr": "Additionner tous les programmes correspondants",
+    "es": "Sumar todos los programas coincidentes"
+  },
+  "Notify changes nothing in the program, so it also works in Monitoring only.": {
+    "tr": "Haber vermek programda hiçbir şeyi değiştirmez; bu yüzden “Yalnızca izleme” modunda da çalışır.",
+    "de": "Benachrichtigen ändert nichts am Programm und funktioniert daher auch bei „Nur Überwachung“.",
+    "fr": "Notifier ne change rien au programme et fonctionne donc aussi en mode « Surveillance seule ».",
+    "es": "Notificar no cambia nada en el programa, por lo que también funciona en «Solo supervisión»."
+  },
+  "{0} is running (rule '{1}')": {
+    "tr": "{0} çalışıyor (kural '{1}')",
+    "de": "{0} läuft (Regel '{1}')",
+    "fr": "{0} est en cours d'exécution (règle '{1}')",
+    "es": "{0} se está ejecutando (regla '{1}')"
+  },
+  "{0} is over the limit of rule '{1}': {2}": {
+    "tr": "{0}, '{1}' kuralının sınırını aştı: {2}",
+    "de": "{0} liegt über dem Grenzwert der Regel '{1}': {2}",
+    "fr": "{0} dépasse la limite de la règle '{1}' : {2}",
+    "es": "{0} supera el límite de la regla '{1}': {2}"
+  },
+  "{0} ({1} processes) is over the limit of rule '{2}': {3}": {
+    "tr": "{0} ({1} işlem), '{2}' kuralının sınırını aştı: {3}",
+    "de": "{0} ({1} Prozesse) liegt über dem Grenzwert der Regel '{2}': {3}",
+    "fr": "{0} ({1} processus) dépasse la limite de la règle '{2}' : {3}",
+    "es": "{0} ({1} procesos) supera el límite de la regla '{2}': {3}"
   }
 }

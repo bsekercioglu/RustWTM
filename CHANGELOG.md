@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **Passwords sent to the AI provider**: the assistant now also masks
+  passwords of several words (`--password "my secret phrase"`), passwords
+  attached to a short flag (`-phunter2`, as MySQL, 7-Zip, RAR and `sqlcmd`
+  take them) and `user:password` pairs (`curl -u bob:hunter2`). Before, part
+  or all of these left the PC when command lines were shared.
+
 ## [0.43.0] - 2026-12-23
 
 [Release scope and validation](docs/0.43.0-review.md)

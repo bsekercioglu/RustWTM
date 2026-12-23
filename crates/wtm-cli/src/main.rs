@@ -715,18 +715,19 @@ fn history(
     };
     writeln!(
         out,
-        "{:<28} {:>8} {:>8} {:>8} {:>8} {:>10} {:>10} {:>10}",
-        "APP", "SEEN", "AVG CPU", "P95 CPU", "AVG GPU", "AVG MEM", "PEAK MEM", "GROWTH/H"
+        "{:<28} {:>8} {:>8} {:>8} {:>8} {:>10} {:>10} {:>10} {:>10}",
+        "APP", "SEEN", "AVG CPU", "P95 CPU", "AVG GPU", "DISK", "AVG MEM", "PEAK MEM", "GROWTH/H"
     )?;
     for s in stats.iter().take(limit) {
         writeln!(
             out,
-            "{:<28} {:>7}m {:>7.2}% {:>7.2}% {:>7.1}% {:>10} {:>10} {:>+9.0}M",
+            "{:<28} {:>7}m {:>7.2}% {:>7.2}% {:>7.1}% {:>10} {:>10} {:>10} {:>+9.0}M",
             s.app,
             s.minutes,
             s.cpu_avg,
             s.cpu_p95,
             s.gpu_avg,
+            table::bytes(s.disk.total() as f64),
             table::bytes(s.mem_avg as f64),
             table::bytes(s.mem_peak as f64),
             s.mem_growth_per_hour / (1024.0 * 1024.0)
@@ -989,6 +990,10 @@ mod tests {
             mem_growth_per_hour: 64.0 * 1024.0 * 1024.0,
             mem_growth_fit: 0.9,
             cpu_core_seconds: 600.0,
+            disk: wtm_policy::DiskBytes {
+                read: 3 << 30,
+                write: 1 << 30,
+            },
             ..AppStats::default()
         }
     }
@@ -1113,7 +1118,9 @@ mod tests {
                 "{out}"
             );
             assert!(
-                lines[1].contains("3.0%") && lines[1].ends_with("+64M"),
+                lines[1].contains("3.0%")
+                    && lines[1].contains(&table::bytes((4_u64 << 30) as f64))
+                    && lines[1].ends_with("+64M"),
                 "{out}"
             );
             assert!(lines[2].starts_with("idle.exe"), "{out}");

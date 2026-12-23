@@ -192,9 +192,9 @@ impl Toolbox {
             ),
             tool(
                 "app_history",
-                "Per-application CPU, GPU and memory over the last hours, with sustained problems \
-                 the RustWTM service found (chronic CPU, memory, handle or thread growth). Needs \
-                 the service.",
+                "Per-application CPU, GPU, memory and bytes read and written (file, network and \
+                 device I/O) over the last hours, with sustained problems the RustWTM service \
+                 found (chronic CPU, memory, handle or thread growth). Needs the service.",
                 json!({ "type": "object", "properties": { "hours": { "type": "integer", "minimum": 1, "maximum": 720 } } }),
             ),
             tool("drives", "Every drive with its free space.", none()),
@@ -1032,7 +1032,7 @@ pub fn app_history(hours: u32) -> Result<String, String> {
             let mut out = format!("last {hours} h, busiest applications first:\n");
             for s in stats.iter().take(20) {
                 out.push_str(&format!(
-                    "  {}: running {} min, CPU avg {:.1}% (p95 {:.1}%, peak {:.0}%), GPU avg {:.1}%, memory avg {} (peak {}, growth {}/h)\n",
+                    "  {}: running {} min, CPU avg {:.1}% (p95 {:.1}%, peak {:.0}%), GPU avg {:.1}%, memory avg {} (peak {}, growth {}/h), I/O read {} written {}\n",
                     s.app,
                     s.minutes,
                     clean_pct(s.cpu_avg),
@@ -1042,6 +1042,8 @@ pub fn app_history(hours: u32) -> Result<String, String> {
                     format_bytes(s.mem_avg as f64),
                     format_bytes(s.mem_peak as f64),
                     format_bytes(s.mem_growth_per_hour),
+                    format_bytes(s.disk.read as f64),
+                    format_bytes(s.disk.write as f64),
                 ));
             }
             if findings.is_empty() {

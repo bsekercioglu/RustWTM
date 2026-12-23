@@ -348,6 +348,6 @@ for every command.
 |---|---|
 | `%ProgramData%\RustWTM\config.toml` | Configuration |
 | `%ProgramData%\RustWTM\telegram.toml` | Telegram bot settings (administrators only) |
-| `%ProgramData%\RustWTM\history.sqlite` | Per-minute usage history: per program (kept `history_days`), per disk, network adapter and GPU (a week; the devices' models, names and network adapter IDs with their per-minute averages and peaks), and incident frames (a week) |
+| `%ProgramData%\RustWTM\history.sqlite` | Per-minute usage history: per program (CPU, memory, GPU, network and disk; kept `history_days`), per disk, network adapter and GPU (a week; the devices' models, names and network adapter IDs with their per-minute averages and peaks), and incident frames (a week) |
 | `%ProgramData%\RustWTM\logs\` | Daily service logs; the last 14 days are kept |
 | `%LOCALAPPDATA%\RustWTM\container-history.json` | Each Docker container's last 24 hours (names, per-minute CPU and memory), written by the window; *Clear history* in a container's details forgets it. See [Docker](docker.md) |

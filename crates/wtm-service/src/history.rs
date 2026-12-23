@@ -37,6 +37,9 @@ struct Acc {
     /// Network bytes received and sent in the minute.
     net_rx: f64,
     net_tx: f64,
+    /// Bytes read and written in the minute.
+    disk_read: f64,
+    disk_write: f64,
     /// Totals of the instances in the sample being added.
     sample: Sample,
 }
@@ -53,6 +56,8 @@ struct Sample {
     /// Bytes per second.
     net_rx: f64,
     net_tx: f64,
+    disk_read: f64,
+    disk_write: f64,
 }
 
 pub struct History {
@@ -97,6 +102,8 @@ const SCHEMA: &str = "
         samples INTEGER NOT NULL DEFAULT 0,
         net_rx_bytes INTEGER NOT NULL DEFAULT 0,
         net_tx_bytes INTEGER NOT NULL DEFAULT 0,
+        disk_read_bytes INTEGER NOT NULL DEFAULT 0,
+        disk_write_bytes INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (app, minute)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS app_minute_time ON app_minute (minute);
@@ -127,8 +134,8 @@ impl History {
     pub(crate) fn with(conn: Connection) -> rusqlite::Result<Self> {
         conn.execute_batch(SCHEMA)?;
         // Older databases lack the later columns: GPU (0.1.x), handles and
-        // threads (0.15), samples (0.19), network bytes (0.32). A row without
-        // a sample count weighs as one sample when a minute is merged.
+        // threads (0.15), samples (0.19), network bytes (0.32), disk bytes
+        // (0.44). A row without a sample count weighs as one sample when a minute is merged.
         for (column, kind) in [
             ("gpu_avg", "REAL"),
             ("handles_avg", "INTEGER"),
@@ -136,6 +143,8 @@ impl History {
             ("samples", "INTEGER"),
             ("net_rx_bytes", "INTEGER"),
             ("net_tx_bytes", "INTEGER"),
+            ("disk_read_bytes", "INTEGER"),
+            ("disk_write_bytes", "INTEGER"),
         ] {
             let present: bool = conn.query_row(
                 "SELECT COUNT(*) FROM pragma_table_info('app_minute') WHERE name = ?1",
@@ -253,6 +262,8 @@ impl History {
                 e.threads += u64::from(p.thread_count);
                 e.net_rx += clean64(p.net_rx_rate);
                 e.net_tx += clean64(p.net_tx_rate);
+                e.disk_read += clean64(p.io_read_rate);
+                e.disk_write += clean64(p.io_write_rate);
             };
             match self.apps.get_mut(app) {
                 Some(acc) => add(&mut acc.sample),
@@ -269,10 +280,14 @@ impl History {
                 threads,
                 net_rx,
                 net_tx,
+                disk_read,
+                disk_write,
             } = std::mem::take(&mut acc.sample);
             // Rates over the time this sample covers give bytes.
             acc.net_rx += net_rx * seconds;
             acc.net_tx += net_tx * seconds;
+            acc.disk_read += disk_read * seconds;
+            acc.disk_write += disk_write * seconds;
             acc.cpu_sum += f64::from(cpu);
             acc.cpu_peak = acc.cpu_peak.max(cpu);
             // Instances can share an engine; the total cannot exceed it.
@@ -337,8 +352,9 @@ impl History {
             let mut stmt = tx.prepare(
                 "INSERT INTO app_minute
                  (app, minute, cpu_avg, cpu_peak, mem_avg, mem_peak, processes, gpu_avg,
-                  handles_avg, threads_avg, samples, net_rx_bytes, net_tx_bytes)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                  handles_avg, threads_avg, samples, net_rx_bytes, net_tx_bytes,
+                  disk_read_bytes, disk_write_bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT (app, minute) DO UPDATE SET
                   cpu_avg = (cpu_avg * MAX(samples, 1) + excluded.cpu_avg * excluded.samples)
                             / (MAX(samples, 1) + excluded.samples),
@@ -357,7 +373,9 @@ impl History {
                             / (MAX(samples, 1) + excluded.samples) AS INTEGER),
                   samples = MAX(samples, 1) + excluded.samples,
                   net_rx_bytes = net_rx_bytes + excluded.net_rx_bytes,
-                  net_tx_bytes = net_tx_bytes + excluded.net_tx_bytes",
+                  net_tx_bytes = net_tx_bytes + excluded.net_tx_bytes,
+                  disk_read_bytes = disk_read_bytes + excluded.disk_read_bytes,
+                  disk_write_bytes = disk_write_bytes + excluded.disk_write_bytes",
             )?;
             // CPU and GPU are shares of the machine over the whole minute: an
             // app seen in 2 samples of 60 used a 30th of what it used then.
@@ -380,6 +398,8 @@ impl History {
                     samples,
                     a.net_rx.clamp(0.0, i64::MAX as f64) as i64,
                     a.net_tx.clamp(0.0, i64::MAX as f64) as i64,
+                    a.disk_read.clamp(0.0, i64::MAX as f64) as i64,
+                    a.disk_write.clamp(0.0, i64::MAX as f64) as i64,
                 ])?;
             }
         }
@@ -510,7 +530,8 @@ pub fn stats(
              WHERE a IS NOT NULL
          )
          SELECT app, minute, cpu_avg, cpu_peak, mem_avg, mem_peak, processes, gpu_avg,
-                handles_avg, threads_avg, net_rx_bytes, net_tx_bytes
+                handles_avg, threads_avg, net_rx_bytes, net_tx_bytes,
+                disk_read_bytes, disk_write_bytes
          FROM apps JOIN app_minute ON app = a AND minute >= ?1",
     )?;
     let mut out = Vec::new();
@@ -574,7 +595,8 @@ pub fn device_series(
 pub fn series(conn: &Connection, app: &str, since_minute: i64) -> rusqlite::Result<Vec<MinuteRow>> {
     let mut stmt = conn.prepare(
         "SELECT minute, cpu_avg, cpu_peak, mem_avg, mem_peak, processes, gpu_avg,
-                handles_avg, threads_avg, net_rx_bytes, net_tx_bytes
+                handles_avg, threads_avg, net_rx_bytes, net_tx_bytes,
+                disk_read_bytes, disk_write_bytes
          FROM app_minute WHERE app = ?1 AND minute >= ?2 ORDER BY minute",
     )?;
     let rows = stmt.query_map(params![app.to_lowercase(), since_minute], |r| row(r, 0))?;
@@ -595,6 +617,10 @@ fn row(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<MinuteRow> {
         net: wtm_policy::NetBytes {
             rx: r.get::<_, i64>(first + 9)?.max(0) as u64,
             tx: r.get::<_, i64>(first + 10)?.max(0) as u64,
+        },
+        disk: wtm_policy::DiskBytes {
+            read: r.get::<_, i64>(first + 11)?.max(0) as u64,
+            write: r.get::<_, i64>(first + 12)?.max(0) as u64,
         },
     })
 }
@@ -922,6 +948,34 @@ mod tests {
     }
 
     #[test]
+    fn disk_bytes_add_up_per_app_and_across_a_restart() {
+        let mut h = History::with(Connection::open_in_memory().unwrap()).unwrap();
+        let p = |pid, read, write| ProcessInfo {
+            io_read_rate: read,
+            io_write_rate: write,
+            ..proc(pid, "backup.exe", 1.0, 10)
+        };
+        // Two instances, two one-second samples.
+        for second in [60, 61] {
+            h.record(&snap(vec![p(1, 1000.0, 10.0), p(2, 500.0, 0.0)]), second)
+                .unwrap();
+        }
+        h.flush().unwrap();
+        let rows = series(h.connection(), "backup.exe", 0).unwrap();
+        let bytes = |read, write| wtm_policy::DiskBytes { read, write };
+        assert_eq!(rows[0].disk, bytes(3000, 20));
+        // The service restarts within the minute: its bytes are added.
+        let mut again = History::with(h.conn).unwrap();
+        let mut two_seconds = snap(vec![p(1, 100.0, 5.0)]);
+        two_seconds.interval = Some(Duration::from_secs(2));
+        again.record(&two_seconds, 62).unwrap();
+        again.flush().unwrap();
+        let s = stats(again.connection(), 0, 4).unwrap();
+        assert_eq!(s[0].disk, bytes(3200, 30));
+        assert_eq!(s[0].net, wtm_policy::NetBytes::default());
+    }
+
+    #[test]
     fn migrates_databases_without_a_gpu_column() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
@@ -946,6 +1000,7 @@ mod tests {
         assert_eq!(rows[0].gpu_avg, 0.0);
         assert_eq!((rows[0].handles_avg, rows[0].threads_avg), (0, 0));
         assert_eq!(rows[0].net, wtm_policy::NetBytes::default());
+        assert_eq!(rows[0].disk, wtm_policy::DiskBytes::default());
         // Opening again does not try to add the column twice.
         let conn = h.conn;
         History::with(conn).unwrap();
@@ -1205,16 +1260,22 @@ mod tests {
         bad_nan.gpu_percent = f32::NAN;
         bad_nan.net_rx_rate = f64::NAN;
         bad_nan.net_tx_rate = f64::INFINITY;
+        bad_nan.io_read_rate = f64::NAN;
+        bad_nan.io_write_rate = f64::INFINITY;
 
         let mut bad_neg = proc(2, "bad.exe", -15.0, 1);
         bad_neg.gpu_percent = f32::INFINITY;
         bad_neg.net_rx_rate = -100.0;
         bad_neg.net_tx_rate = f64::NEG_INFINITY;
+        bad_neg.io_read_rate = -100.0;
+        bad_neg.io_write_rate = f64::NEG_INFINITY;
 
         let mut good = proc(3, "bad.exe", 12.5, 1);
         good.gpu_percent = 30.0;
         good.net_rx_rate = 500.0;
         good.net_tx_rate = 200.0;
+        good.io_read_rate = 700.0;
+        good.io_write_rate = 300.0;
 
         h.record(&snap(vec![bad_nan, bad_neg, good]), 60).unwrap();
         h.flush().unwrap();
@@ -1225,6 +1286,11 @@ mod tests {
         assert_eq!(rows[0].cpu_peak, 12.5);
         assert_eq!(rows[0].gpu_avg, 30.0);
         assert_eq!(rows[0].net, wtm_policy::NetBytes { rx: 500, tx: 200 });
+        let disk = wtm_policy::DiskBytes {
+            read: 700,
+            write: 300,
+        };
+        assert_eq!(rows[0].disk, disk);
     }
     #[test]
     fn device_series_rejects_non_finite_and_negative_values() {
